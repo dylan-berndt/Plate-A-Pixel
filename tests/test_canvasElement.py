@@ -519,8 +519,21 @@ def test_hovering_with_brush_tool_active_sets_the_preview(appController, canvasA
     assert canvasArea.artist._brushPreview is not None
 
 
-def test_hovering_with_wand_tool_active_does_not_set_a_preview(appController, canvasArea):
-    appController.toolController.setActiveTool("wand")
+@pytest.mark.parametrize("name", ["wand", "bucketColor", "eyedropperColor", "eyedropperLayer"])
+def test_hovering_with_a_bucket_or_eyedropper_outlines_the_one_pixel(appController, canvasArea, name):
+    appController.toolController.setActiveTool(name)
+
+    _moveTo(canvasArea, 60, 60)
+
+    preview = canvasArea.artist._brushPreview
+    assert preview is not None
+    row, col, size = preview
+    mask, _, _ = appController.activeController.project.canvas.brushOutlineMask((row, col), size)
+    assert mask.sum() == 1
+
+
+def test_no_outline_for_a_tool_on_a_pane_it_does_not_work_on(appController, canvasArea):
+    appController.toolController.setActiveTool("bucketLayer")  # canvasArea is the color pane
 
     _moveTo(canvasArea, 60, 60)
 

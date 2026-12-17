@@ -28,7 +28,9 @@ class Tool:
       * `paintInputs` - which PaintState values the tool draws with or
         sets ("color" and/or "layer"), so the options bar can show them.
       * `brushPreview` - whether the canvas should trace a hover outline
-        of the tool's `size` option under the pointer.
+        of the tool's `size` option under the pointer - or, for a tool
+        with no size (the buckets, eyedroppers), of the one pixel it
+        would act on.
       * `editsProject` - whether a gesture with this tool changes the
         project at all. False (the eyedroppers) means ToolController
         doesn't open an undo gesture for it, so sampling never dirties a

@@ -115,6 +115,8 @@ class _BucketFillTool(FunctionalTool):
     With a selection, the fill only covers and spreads through selected
     cells (see Canvas.editMask/regionMask)."""
 
+    brushPreview = True  # no size option, so the outline is the one pixel clicked
+
     def __init__(self, name: str, paintState: PaintState):
         super().__init__(
             name=name,
@@ -174,6 +176,7 @@ class _EyedropperTool(FunctionalTool):
     eyedropper reads a pixel's height on the color pane too."""
 
     editsProject = False
+    brushPreview = True  # outlines the one pixel that would be sampled
 
     def __init__(self, name: str, paintState: PaintState):
         super().__init__(name=name, options={}, selections={})
