@@ -80,9 +80,9 @@ class MenuBar(QMenuBar):
 
         fileMenu = ThemedMenu("File", theme, self)
         self.addMenu(fileMenu)
-        newAction = fileMenu.addAction("New From Image...")
-        newAction.triggered.connect(self._newFromImage)
-        openAction = fileMenu.addAction("Open...")
+        openImageAction = fileMenu.addAction("Open Image...")
+        openImageAction.triggered.connect(self._newFromImage)
+        openAction = fileMenu.addAction("Open Project...")
         openAction.setShortcut(QKeySequence.Open)
         openAction.triggered.connect(self._openProject)
         fileMenu.addSeparator()
