@@ -538,11 +538,13 @@ concern, not domain state).
   the layer tools draw with, all through the shared `PaintState`), the
   Mesh Settings popup (`MeshSettingsWindow`, opened from Mesh > Mesh
   Settings...: Solid, base margin, cell size, structural geometry), the
-  palette editor (`PaletteEditorWindow`: the palette on the left - pick
-  the color to edit, + adds, X deletes - and its name, a `ColorPlane`
-  saturation/value square with hue strip, R/G/B and hex on the right;
-  edits stay on a copy until Apply, one undo step through
-  `CanvasController.replacePalette`, and Cancel drops them), the
+  palette editor (`PaletteEditorWindow`, modal and the only place the
+  palette is edited: a scrolling list of `PaletteRow`s on the left -
+  swatch, name typed in place, X to delete; click a row to edit that
+  color, + adds a copy - and a full-width `ColorPlane` saturation/value
+  square with hue strip, R/G/B and hex on the right; edits stay on a copy
+  until Apply, one undo step through `CanvasController.replacePalette`,
+  and Cancel drops them), the
   bottom status strip (`StatusBar`), and the Settings window
   (`SettingsWindow`, below). The ones showing project state bind to a
   `ProjectController` (`bindProject`) and redraw off its signals; none of

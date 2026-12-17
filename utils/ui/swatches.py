@@ -32,34 +32,20 @@ class SwatchGrid(QWidget):
     """The palette's colors as a grid of small drawn swatches, as many
     columns as fit. Left click calls `onSelect(index, False)` (primary),
     right click `onSelect(index, True)` (secondary). Hovering shows the
-    color's name. With `markSelected`, `setSelected(index)` outlines one
-    swatch (the palette editor's) - a stand-in until there's drawn art for
-    it; the grid is then inset by the outline's width so it fits at the
-    edges."""
+    color's name."""
 
     MIN_COLUMNS = 5
 
-    def __init__(self, onSelect=None, markSelected: bool = False, theme: Theme = None, **kwargs):
+    def __init__(self, onSelect=None, theme: Theme = None, **kwargs):
         super().__init__(**kwargs)
         theme = theme or Theme()
         self._onSelect = onSelect
-        self._inset = STANDARD_SCALE if markSelected else 0
-        self._selected = None
-        self._markColor = QColor(theme.paper)
         self._frame = sprite("palette/swatch_small", STANDARD_SCALE)
         self._cell = self._frame.width() + STANDARD_SCALE  # one art pixel between swatches
         self._shadowColor = QColor(theme.clay500)
         self._colors = []
         self._names = []
-        self.setMinimumWidth(self.columnsWidth(self.MIN_COLUMNS))
-
-    def columnsWidth(self, columns):
-        """The width that fits exactly `columns` swatches across."""
-        return 2 * self._inset + columns * self._cell + SHADOW
-
-    def setSelected(self, index):
-        self._selected = index
-        self.update()
+        self.setMinimumWidth(self.MIN_COLUMNS * self._cell + SHADOW)
 
     def setColors(self, entries):
         """entries: (color, name) pairs, color an (r, g, b) triple."""
@@ -69,11 +55,11 @@ class SwatchGrid(QWidget):
         self.update()
 
     def _columns(self):
-        return max(1, (self.width() - 2 * self._inset - SHADOW) // self._cell)
+        return max(1, (self.width() - SHADOW) // self._cell)
 
     def _fitHeight(self):
         rows = -(-len(self._colors) // self._columns())
-        self.setFixedHeight(2 * self._inset + rows * self._cell + SHADOW if rows else 0)
+        self.setFixedHeight(rows * self._cell + SHADOW if rows else 0)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -81,8 +67,7 @@ class SwatchGrid(QWidget):
 
     def _rect(self, index):
         row, column = divmod(index, self._columns())
-        return QRect(self._inset + column * self._cell, self._inset + row * self._cell,
-                     self._frame.width(), self._frame.height())
+        return QRect(column * self._cell, row * self._cell, self._frame.width(), self._frame.height())
 
     def indexAt(self, pos):
         for index in range(len(self._colors)):
@@ -95,14 +80,6 @@ class SwatchGrid(QWidget):
         _paintSwatches(
             painter, [(self._rect(i), color) for i, color in enumerate(self._colors)], self._frame, self._shadowColor,
         )
-        if self._selected is not None and self._selected < len(self._colors):
-            rect = self._rect(self._selected).adjusted(-self._inset, -self._inset, self._inset, self._inset)
-            painter.setPen(Qt.NoPen)
-            for edge in (rect.adjusted(0, 0, 0, -rect.height() + self._inset),
-                         rect.adjusted(0, rect.height() - self._inset, 0, 0),
-                         rect.adjusted(0, 0, -rect.width() + self._inset, 0),
-                         rect.adjusted(rect.width() - self._inset, 0, 0, 0)):
-                painter.fillRect(edge, self._markColor)
         painter.end()
 
     def mousePressEvent(self, event):

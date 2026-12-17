@@ -3,7 +3,8 @@ from copy import deepcopy
 import numpy as np
 import pytest
 from PIL import Image
-from PySide6.QtCore import Qt, QPoint
+from PySide6.QtCore import Qt, QPoint, QEvent
+from PySide6.QtGui import QFocusEvent
 from PySide6.QtTest import QTest
 
 from utils.controllers.appController import AppController
@@ -85,15 +86,25 @@ def _palette(appController):
 def test_editor_opens_on_the_primary_color(appController, editor):
     paintState = appController.toolController.paintState
     paintState.setColor(1)
-    editor.startEditing()
+    editor.startEditing(appController.activeController)
     assert editor._selected == 1
+    assert [r._selected for r in editor._rows] == [i == 1 for i in range(len(editor._rows))]
 
 
-def test_selecting_a_color_does_not_change_the_paint_colors(appController, editor):
+def test_the_list_has_a_row_per_color(appController, editor):
+    palette = _palette(appController)
+    assert len(editor._rows) == len(palette)
+    assert [r.nameEdit.text() for r in editor._rows] == [e.name for e in palette]
+
+
+def test_selecting_a_row_does_not_change_the_paint_colors(appController, editor):
     paintState = appController.toolController.paintState
     before = (paintState.color, paintState.secondaryColor)
-    QTest.mouseClick(editor._grid, Qt.LeftButton, pos=editor._grid._rect(2).center())
+    QTest.mouseClick(editor._rows[2], Qt.LeftButton, pos=QPoint(2, 2))
     assert editor._selected == 2
+    editor._rows[1].nameEdit.setFocus()
+    editor._rows[1].eventFilter(editor._rows[1].nameEdit, QFocusEvent(QEvent.FocusIn))
+    assert editor._selected == 1
     assert (paintState.color, paintState.secondaryColor) == before
 
 
@@ -102,10 +113,11 @@ def test_edits_wait_for_apply_and_apply_is_one_undo_step(appController, editor):
     original = deepcopy(_palette(appController))
     undoDepth = len(controller._undoStack)
 
+    editor._rows[1].nameEdit.setText("Moss")
+    editor._rows[1].nameEdit.editingFinished.emit()
     editor._select(1)
-    editor._nameEdit.setText("Moss")
-    editor._nameEdit.editingFinished.emit()
     editor._channels[0]._commit(200)
+    assert editor._rows[1]._swatch._color.red() == 200  # the list shows it straight away
     editor._add()
     assert [e.color for e in _palette(appController)] == [e.color for e in original]
     assert _palette(appController)[1].name == original[1].name
@@ -125,12 +137,12 @@ def test_edits_wait_for_apply_and_apply_is_one_undo_step(appController, editor):
 
 def test_cancel_drops_unapplied_edits(appController, editor):
     original = deepcopy(_palette(appController))
-    editor._select(0)
-    editor._delete()
-    editor._cancel()
-    assert len(_palette(appController)) == len(original)
-    assert len(editor._palette) == len(original)
+    editor._delete(0)
+    editor._cancelButton.click()
     assert not editor.isVisible()
+    assert len(_palette(appController)) == len(original)
+    editor.startEditing(appController.activeController)
+    assert len(editor._rows) == len(original)
 
 
 def test_delete_keeps_the_paint_colors_on_their_colors(appController, editor):
@@ -140,18 +152,25 @@ def test_delete_keeps_the_paint_colors_on_their_colors(appController, editor):
     primaryColor = _palette(appController)[2].color
     secondaryColor = _palette(appController)[0].color
 
-    editor._select(1)
-    editor._delete()
+    editor._rows[1].deleteButton.click()
+    assert len(editor._rows) == len(_palette(appController)) - 1
     editor._apply()
     assert _palette(appController)[paintState.color].color == primaryColor
     assert _palette(appController)[paintState.secondaryColor].color == secondaryColor
 
 
-def test_the_last_color_cannot_be_deleted(appController, editor):
+def test_deleting_above_the_selection_keeps_the_same_color_selected(editor):
+    editor._select(2)
+    color = editor._palette[2].color
+    editor._delete(0)
+    assert editor._palette[editor._selected].color == color
+
+
+def test_the_last_color_cannot_be_deleted(editor):
     while len(editor._palette) > 1:
-        editor._delete()
-    assert not editor._deleteButton.isEnabled()
-    editor._delete()
+        editor._delete(0)
+    assert not editor._rows[0].deleteButton.isEnabled()
+    editor._delete(0)
     assert len(editor._palette) == 1
 
 

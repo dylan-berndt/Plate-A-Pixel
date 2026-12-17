@@ -81,8 +81,6 @@ class PaletteRail(QWidget):
         self._boundProjectController = projectController
         if projectController is not None:
             projectController.paletteChanged.connect(self._rebuild)
-        if self._editWindow is not None:
-            self._editWindow.bindProject(projectController)
         self._rebuild()
 
     def _palette(self):
@@ -125,8 +123,7 @@ class PaletteRail(QWidget):
             return
         if self._editWindow is None:
             self._editWindow = PaletteEditorWindow(self._paintState, theme=self._theme, parent=self)
-            self._editWindow.bindProject(self._boundProjectController)
-        self._editWindow.startEditing()
+        self._editWindow.startEditing(self._boundProjectController)
         self._editWindow.show()
         self._editWindow.raise_()
         self._editWindow.activateWindow()
