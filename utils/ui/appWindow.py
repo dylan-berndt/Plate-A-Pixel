@@ -1,5 +1,5 @@
 from PySide6.QtWidgets import (
-    QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QFileDialog, QSplitter, QStackedLayout, QMessageBox,
+    QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QFileDialog, QSplitter, QStackedLayout,
     QSizePolicy,
 )
 from PySide6.QtCore import Qt
@@ -13,7 +13,7 @@ from .paletteRail import PaletteRail
 from .meshSettingsWindow import MeshSettingsWindow
 from .statusBar import StatusBar
 from .settingsWindow import SettingsWindow
-from .elements import Panel, TabBar, ViewModeTabs
+from .elements import Panel, TabBar, ViewModeTabs, MessageWindow
 from .frameless import EdgeResizer
 
 
@@ -338,20 +338,16 @@ class AppWindow(QMainWindow):
         if not controller.isDirty:
             return True
 
-        box = QMessageBox(self)
-        box.setIcon(QMessageBox.Warning)
-        box.setWindowTitle("Unsaved Changes")
-        box.setText(f'"{controller.project.name}" has unsaved changes.')
-        box.setInformativeText("Do you want to save your changes before closing?")
-        box.setStandardButtons(QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel)
-        box.setDefaultButton(QMessageBox.Save)
-        choice = box.exec()
-
-        if choice == QMessageBox.Discard:
+        choice = MessageWindow.ask(
+            self, "Unsaved Changes",
+            f'"{controller.project.name}" has unsaved changes. Save them before closing?',
+            choices=("Save", "Discard", "Cancel"), theme=self.theme,
+        )
+        if choice == "Discard":
             return True
-        if choice == QMessageBox.Save:
+        if choice == "Save":
             return self._saveController(controller)
-        return False  # Cancel
+        return False  # Cancel, or the window closed
 
     def _saveController(self, controller):
         """Save (prompting for a destination via Save As if `controller`'s

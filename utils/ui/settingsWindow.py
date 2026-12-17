@@ -1,119 +1,53 @@
-from PySide6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QTabWidget, QWidget, QKeySequenceEdit, QMessageBox,
-)
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence
 
 from .base import Theme
-from .elements import SectionLabel, BubbleButton
+from .elements import PopupWindow, MessageWindow, SectionLabel, BubbleButton, KeyField, labelled
 from ..data.preferences import COMMANDS, KeybindConflictError
 
 
-class KeybindRow(QWidget):
-    """One Command's row in the Keybinds tab: its label, a QKeySequenceEdit
-    for capturing a new shortcut, and a Reset button back to that
-    command's own default. Capped to a single chord (setMaximumSequenceLength)
-    - Qt supports multi-step "Ctrl+K, Ctrl+S"-style sequences, but nothing
-    in this app uses one and every default here is already a single
-    chord, so allowing more would just make it easy to record a sequence
-    by accident.
+class SettingsWindow(PopupWindow):
+    """Edit > Settings...: one row per Command (see utils/data/preferences.py)
+    to rebind its shortcut, or Reset it to the default. Edits apply at once
+    through KeymapController, so there's nothing to save or cancel.
 
-    A rebind (or reset) that would collide with another command's current
-    shortcut is rejected by KeymapController/Preferences
-    (KeybindConflictError) rather than silently letting two commands
-    share a key - this row's job is just to catch that, tell the user
-    which command already has it, and put the field back to whatever's
-    still actually bound."""
+    A shortcut another command already has is refused (KeybindConflictError)
+    rather than letting two commands share a key: the row says which
+    command has it and goes back to what's still bound."""
 
-    def __init__(self, command, keymapController, theme: Theme = None, **kwargs):
-        super().__init__(**kwargs)
+    def __init__(self, keymapController, theme: Theme = None, parent=None):
         theme = theme or Theme()
-        self._command = command
+        super().__init__("Settings", theme=theme, parent=parent)
+        self._theme = theme
         self._keymapController = keymapController
-
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(4, 4, 4, 4)
-        layout.setSpacing(10)
-
-        label = SectionLabel(command.label, theme=theme)
-        layout.addWidget(label, 1)
-
-        self._edit = QKeySequenceEdit(QKeySequence(keymapController.preferences.keybind(command.id)))
-        self._edit.setMaximumSequenceLength(1)
-        self._edit.setClearButtonEnabled(True)  # lets a user unbind a command entirely
-        self._edit.setFixedWidth(140)
-        self._edit.editingFinished.connect(self._onEdited)
-        layout.addWidget(self._edit)
-
-        resetButton = BubbleButton("Reset", onClick=self._onReset, theme=theme)
-        layout.addWidget(resetButton)
-
-    def _onEdited(self):
-        sequence = self._edit.keySequence().toString()
-        try:
-            self._keymapController.setKeybind(self._command.id, sequence)
-        except KeybindConflictError as error:
-            self._revertAfterConflict(error)
-
-    def _onReset(self):
-        try:
-            self._keymapController.resetKeybind(self._command.id)
-        except KeybindConflictError as error:
-            self._revertAfterConflict(error)
-            return
-        self._edit.setKeySequence(QKeySequence(self._keymapController.preferences.keybind(self._command.id)))
-
-    def _revertAfterConflict(self, error: KeybindConflictError):
-        QMessageBox.warning(
-            self, "Shortcut already in use",
-            f"{error.sequence} is already bound to \"{error.conflictingLabel}\". "
-            "Choose a different shortcut, or clear that command's binding first.",
-        )
-        # Back to whatever's still actually bound - the attempted change
-        # never applied (see KeymapController.setKeybind/resetKeybind).
-        self._edit.setKeySequence(QKeySequence(self._keymapController.preferences.keybind(self._command.id)))
-
-
-class KeybindsTab(QWidget):
-    """Lists every known Command (see utils/data/preferences.py) with an
-    editable shortcut - the only settings tab that exists right now (see
-    SettingsWindow); a future settings category is just another tab
-    added there, not a change to this class."""
-
-    def __init__(self, keymapController, theme: Theme = None, **kwargs):
-        super().__init__(**kwargs)
-        theme = theme or Theme()
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 12, 12, 12)
-        layout.setSpacing(6)
+        self._fields = {}
+        self.body.addWidget(SectionLabel("Keybinds", theme=theme))
         for command in COMMANDS:
-            layout.addWidget(KeybindRow(command, keymapController, theme=theme))
-        layout.addStretch(1)
+            field = KeyField(self._bound(command.id), theme=theme)
+            field.editingFinished.connect(lambda c=command: self._rebind(c.id))
+            reset = BubbleButton("Reset", onClick=lambda checked=False, c=command: self._reset(c.id), theme=theme)
+            self._fields[command.id] = field
+            self.body.addWidget(labelled(command.label, field, reset, theme=theme), 0, Qt.AlignLeft)
 
+    def _bound(self, commandId):
+        return QKeySequence(self._keymapController.preferences.keybind(commandId))
 
-class SettingsWindow(QDialog):
-    """The Settings window: a QTabWidget so a future settings category is
-    just another addTab() call, not a restructure - Keybinds is the only
-    tab that exists yet. Modeless-friendly (plain QDialog, not exec()'d
-    by the caller) since every edit here commits immediately through
-    KeymapController rather than needing an explicit Save/Cancel."""
+    def _apply(self, commandId, change):
+        try:
+            change()
+        except KeybindConflictError as error:
+            MessageWindow.ask(
+                self, "Shortcut In Use",
+                f"{error.sequence} is already bound to \"{error.conflictingLabel}\". Choose a different "
+                "shortcut, or clear that command's binding first.",
+                theme=self._theme,
+            )
+        # Whatever is actually bound now - the refused change never applied.
+        self._fields[commandId].setKeySequence(self._bound(commandId))
 
-    def __init__(self, keymapController, theme: Theme = None, **kwargs):
-        super().__init__(**kwargs)
-        theme = theme or Theme()
-        self.setWindowTitle("Settings")
-        self.resize(420, 320)
+    def _rebind(self, commandId):
+        sequence = self._fields[commandId].keySequence().toString()
+        self._apply(commandId, lambda: self._keymapController.setKeybind(commandId, sequence))
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-
-        tabs = QTabWidget()
-        tabs.addTab(KeybindsTab(keymapController, theme=theme), "Keybinds")
-        layout.addWidget(tabs, 1)
-
-        closeRow = QHBoxLayout()
-        closeRow.setContentsMargins(12, 8, 12, 12)
-        closeRow.addStretch(1)
-        closeButton = BubbleButton("Close", onClick=self.accept, theme=theme)
-        closeRow.addWidget(closeButton)
-        layout.addLayout(closeRow)
+    def _reset(self, commandId):
+        self._apply(commandId, lambda: self._keymapController.resetKeybind(commandId))

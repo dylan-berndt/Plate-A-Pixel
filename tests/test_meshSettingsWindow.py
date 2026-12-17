@@ -2,7 +2,7 @@ import pytest
 from PIL import Image
 
 from utils.controllers.appController import AppController
-from utils.ui.meshSettingsWindow import MeshSettingsWindow
+from utils.ui.meshSettingsWindow import MeshSettingsWindow, CELL_STEP
 from utils.ui.menuBar import MenuBar
 from .fixtures import make_pixel_art
 
@@ -40,7 +40,7 @@ def test_typed_values_reach_the_project_once_the_debounce_fires(window, appContr
     _type(window._marginField, "4")
     _type(window._widthField, "12.5")
     _type(window._geometryFields["bulgeSize"], "0.3")
-    window._flushDebounce()
+    window._debouncer.flush()
     assert settings.baseMargin == 4
     assert settings.cellWidth == 12.5
     assert settings.bulgeSize == pytest.approx(0.3)
@@ -51,7 +51,7 @@ def test_several_changes_to_one_field_make_one_undo_step(window, appController):
     before = controller.project.viewSettings.cellHeight
     for text in ("11", "12", "13"):
         _type(window._heightField, text)
-    window._flushDebounce()
+    window._debouncer.flush()
     assert controller.project.viewSettings.cellHeight == 13
     controller.undo()
     assert controller.project.viewSettings.cellHeight == before
@@ -65,7 +65,7 @@ def test_solid_toggle_sets_hollow(window, appController):
 
 def test_a_value_below_the_minimum_is_raised_to_it(window):
     _type(window._widthField, "0")
-    assert window._widthField.value() == MeshSettingsWindow.CELL_STEP
+    assert window._widthField.value() == CELL_STEP
 
 
 def test_without_a_project_the_fields_are_blank_and_disabled(window):

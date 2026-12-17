@@ -1,9 +1,9 @@
 from PySide6.QtWidgets import (
     QLabel, QLineEdit, QSlider, QPushButton, QComboBox, QDialog, QWidget, QGridLayout,
-    QHBoxLayout, QVBoxLayout, QButtonGroup, QSizePolicy,
+    QHBoxLayout, QVBoxLayout, QButtonGroup, QKeySequenceEdit,
 )
-from PySide6.QtCore import Qt, QEvent
-from PySide6.QtGui import QPixmap, QPainter, QColor, QDoubleValidator
+from PySide6.QtCore import Qt, QEvent, QObject, QTimer
+from PySide6.QtGui import QPixmap, QPainter, QColor, QDoubleValidator, QKeySequence
 from .base import *
 from .nineSlice import paintBubble, BUBBLE_BORDER
 from .sprites import sprite, STANDARD_SCALE
@@ -244,6 +244,41 @@ class PopupWindow(QDialog):
         painter.end()
 
 
+class MessageWindow(PopupWindow):
+    """The drawn stand-in for a message box: the text, then one BubbleButton
+    per choice. Use `MessageWindow.ask(...)`, which waits for the answer."""
+
+    TEXT_WIDTH = 140 * STANDARD_SCALE
+
+    def __init__(self, title: str, text: str, choices=("OK",), theme: Theme = None, parent=None):
+        theme = theme or Theme()
+        super().__init__(title, theme=theme, parent=parent)
+        self.setModal(True)
+        self.choice = None
+        message = Text(text)
+        message.setAlignment(Qt.AlignLeft)
+        message.setWordWrap(True)
+        message.setFixedWidth(self.TEXT_WIDTH)
+        message.setStyleSheet(f"color: {theme.ink};")
+        self.body.addWidget(message)
+        self.body.addWidget(row(*(
+            BubbleButton(choice, onClick=lambda checked=False, c=choice: self._choose(c), theme=theme)
+            for choice in choices
+        ), alignRight=True))
+
+    def _choose(self, choice):
+        self.choice = choice
+        self.accept()
+
+    @classmethod
+    def ask(cls, parent, title: str, text: str, choices=("OK",), theme: Theme = None):
+        """Shows the message and returns the chosen label, or None if the
+        window was closed instead."""
+        window = cls(title, text, choices, theme=theme, parent=parent)
+        window.exec()
+        return window.choice
+
+
 class Grid(QWidget):
     def __init__(self, margins=(0, 0, 0, 0), **kwargs):
         super().__init__(**kwargs)
@@ -471,6 +506,30 @@ class BubbleLineEdit(QLineEdit):
         super().paintEvent(event)
 
 
+class KeyField(QKeySequenceEdit):
+    """A shortcut field in the bubble art: click it and press one key chord
+    (one chord only - nothing here uses multi-step sequences, and allowing
+    them makes it easy to record one by accident). Its clear button
+    unbinds."""
+
+    WIDTH = 60 * STANDARD_SCALE
+
+    def __init__(self, sequence=None, theme: Theme = None, **kwargs):
+        super().__init__(sequence or QKeySequence(), **kwargs)
+        theme = theme or Theme()
+        self.setMaximumSequenceLength(1)
+        self.setClearButtonEnabled(True)
+        self.setFixedSize(self.WIDTH, BubbleButton.HEIGHT)
+        t = BUBBLE_BORDER
+        self.setContentsMargins(t + 2, t, t, t)
+        self.setStyleSheet(f"QLineEdit {{ background: transparent; border: none; color: {theme.ink}; }}")
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        paintBubble(painter, self.rect())
+        painter.end()
+
+
 class NumberField(BubbleLineEdit):
     """A short typed-number field (Mesh Settings). Calls `onChange(value)`
     when an edit is finished (Enter or leaving the field) and on each
@@ -520,45 +579,40 @@ class NumberField(BubbleLineEdit):
         event.accept()
 
 
-class Stepper(QWidget):
-    """A "- value +" control (the export dialog's cell size). Purely
-    presentational: callers track the value themselves and call setText()
-    after every change."""
+class Debouncer(QObject):
+    """Holds back calls until `ms` has passed with no newer call under the
+    same key, so spinning a NumberField's wheel makes one edit (one undo
+    step, one mesh rebuild) rather than one per notch. A newer call
+    replaces the pending one; `flush()` runs everything pending now - for
+    when the project they were meant for is about to change."""
 
-    def __init__(self, text: str = "", onIncrement=None, onDecrement=None, theme: Theme = None, **kwargs):
-        super().__init__(**kwargs)
-        theme = theme or Theme()
+    def __init__(self, ms: int, parent=None):
+        super().__init__(parent)
+        self._ms = ms
+        self._timers = {}
+        self._pending = {}
 
-        # Fixed, not the QWidget default Preferred: a -/value/+ control
-        # reads as broken if it's ever narrower than its own contents (the
-        # value text creeping under the + button) - it should never be
-        # the thing that gives when a row runs short on space; a sibling
-        # label should shrink/wrap first.
-        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+    def call(self, key, fn):
+        self._pending[key] = fn
+        timer = self._timers.get(key)
+        if timer is None:
+            timer = QTimer(self)
+            timer.setSingleShot(True)
+            timer.setInterval(self._ms)
+            timer.timeout.connect(lambda k=key: self._fire(k))
+            self._timers[key] = timer
+        timer.start()
 
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(6)
+    def _fire(self, key):
+        fn = self._pending.pop(key, None)
+        if fn is not None:
+            fn()
 
-        self._minus = BubbleButton("-", padding="2px 0 0 2px", theme=theme)
-        self._plus = BubbleButton("+", padding="2px 0 0 2px", theme=theme)
-        for button in (self._minus, self._plus):
-            button.setFixedSize(20, 20)
-
-        self._label = MonoText(text, theme=theme)
-        # Wide enough for "0.12"/"100 mm"-shaped values.
-        self._label.setMinimumWidth(72)
-
-        if onDecrement is not None:
-            self._minus.clicked.connect(onDecrement)
-        if onIncrement is not None:
-            self._plus.clicked.connect(onIncrement)
-
-        for widget in (self._minus, self._label, self._plus):
-            layout.addWidget(widget)
-
-    def setText(self, text: str):
-        self._label.setText(text)
+    def flush(self):
+        for key, timer in self._timers.items():
+            if timer.isActive():
+                timer.stop()
+                self._fire(key)
 
 
 class _ViewModeButton(QPushButton):
@@ -763,15 +817,23 @@ class TabBar(Panel):
 
 # -- Options-schema-driven controls -----------------------------------------
 
+def row(*widgets, spacing: int = 4, alignRight: bool = False) -> QWidget:
+    """`widgets` side by side; `alignRight` pushes them to the right end of
+    whatever width the row is given."""
+    container = QWidget()
+    layout = QHBoxLayout(container)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(spacing)
+    if alignRight:
+        layout.addStretch(1)
+    for widget in widgets:
+        layout.addWidget(widget)
+    return container
+
+
 def labelled(label: str, *widgets, theme: Theme = None) -> QWidget:
     """"Label |" followed by `widgets`, as one row."""
-    row = QWidget()
-    layout = QHBoxLayout(row)
-    layout.setContentsMargins(0, 0, 0, 0)
-    layout.setSpacing(4)
-    for widget in (SectionLabel(label, theme=theme, divider=True), *widgets):
-        layout.addWidget(widget)
-    return row
+    return row(SectionLabel(label, theme=theme, divider=True), *widgets)
 
 
 def buildOptionWidget(option, currentValue, onChange, theme: Theme = None):

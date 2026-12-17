@@ -109,7 +109,7 @@ class Theme:
     # istate tracking the old pygame Element tree needed.
     #
     # QPushButton/QLineEdit/QComboBox here are only for native Qt chrome
-    # (QMessageBox and friends) - the app's own controls draw sprites, see
+    # (the file and color pickers) - the app's own controls draw sprites, see
     # elements.py.
     def stylesheet(self):
         return f"""

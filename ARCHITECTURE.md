@@ -435,8 +435,7 @@ step - see `SettingsWindow`), refresh every action's shortcut, and emit
 let a `KeybindConflictError` (see `Preferences.setKeybind` above)
 propagate straight out uncaught - persisting/refreshing/emitting never
 run when that happens, so a rejected rebind changes nothing here either;
-it's `SettingsWindow`'s `KeybindRow` that actually catches it and tells
-the user.
+it's `SettingsWindow` that actually catches it and tells the user.
 
 ### `CanvasController` — the one place a view calls to edit a project
 
@@ -483,8 +482,8 @@ concern, not domain state).
   composite widget below takes a `Theme` instead of hardcoding colors.
 - **`utils/ui/elements.py`** — the shared widget primitives everything
   else is built from (`Text`/`SectionLabel`/`MonoText`, `Button`/
-  `GlyphButton`, `Slider`/`Stepper`/`NumberField`/`Dropdown`/
-  `SegmentedControl`, `PopupWindow`, `Tab`/`TabBar`, `ViewModeTabs` (the
+  `GlyphButton`, `Slider`/`NumberField`/`KeyField`/`Dropdown`/
+  `SegmentedControl`, `PopupWindow`/`MessageWindow`, `Tab`/`TabBar`, `ViewModeTabs` (the
   Canvas/Layer/Mesh work-area switcher - squared tops, rounded bottoms,
   each button sized to its own label rather than a shared fixed size, so
   "Canvas"/"Mesh" aren't clipped to fit whatever "2D"/"3D" needed; not
@@ -500,25 +499,32 @@ concern, not domain state).
 - **Shared drawn pieces** (`elements.py`, `nineSlice.py`) — use these
   rather than styling a control by hand:
   - `paintBubble` — the bubble art at any size, cream or selected-blue,
-    with sides that can join a neighbour. `BubbleButton` (text buttons,
-    stepper -/+), `SegmentedControl` (joined BubbleButtons),
-    `BubbleLineEdit` and `Dropdown` all draw with it.
+    with sides that can join a neighbour. `BubbleButton` (text buttons),
+    `SegmentedControl` (joined BubbleButtons), `BubbleLineEdit`,
+    `KeyField` (a shortcut) and `Dropdown` all draw with it.
   - `SpriteButton` — a button that is just a sprite (undo/redo);
     `ToolTileButton` adds the tool rail's tile, shadow and active corners.
   - `TextButton` — flat text (or a sprite) with a short brown underline
     and optional "|": Edit..., the layer +/-, the colour swap.
   - `PopupWindow` — a floating window drawn like the mockup's popups:
     dark title bar with a close X (drag to move), content in `.body`.
+    Mesh Settings, Edit Color, Settings and Export are all built on it.
+  - `MessageWindow.ask(parent, title, text, choices)` — the drawn message
+    box: returns the clicked choice's label, or None if closed. Used for
+    unsaved changes, keybind conflicts and export results; only the file
+    and color pickers are still native.
   - `WindowControls` — the drawn minimize/maximize/close buttons, acting
     on whichever window they sit in. The main window is frameless: its
     `MenuBar` carries all three and is the drag handle (`WindowDragger`,
     `frameless.py`), and `EdgeResizer` resizes it from its outer edge.
   - `NumberField` — a typed number in a bubble; Enter/leaving the field
     or a mouse-wheel notch calls `onChange(value)`.
+  - `Debouncer` — holds back a keyed call until it stops repeating (see
+    `MeshSettingsWindow` below); `flush()` runs what's pending now.
   - `Panel` — flat fill plus black lines on chosen sides: the rail,
     options bar, tab strip, tabs, column headers and right pane.
   - `TickToggle`, `ColorSwatch`, `SectionLabel(divider=True)` (the "|"),
-    `labelled("Mode", widget)`.
+    `labelled("Mode", widget)`, `row(*widgets)`.
 - **`utils/ui/menuBar.py`, `toolRail.py`, `toolOptionsBar.py`,
   `paletteRail.py`, `meshSettingsWindow.py`, `statusBar.py`,
   `settingsWindow.py`** — the concrete panels `AppWindow` assembles:
@@ -541,23 +547,18 @@ concern, not domain state).
   `MenuBar.settingsRequested`, which `AppWindow` connects to open (and,
   on repeat use, just re-raise) a single lazily-built `SettingsWindow`.
 
-  `SettingsWindow` is a plain `QTabWidget`-in-a-`QDialog` - Keybinds
-  (`KeybindsTab`) is the only tab that exists yet, but a future settings
-  category is just another `addTab()` call, not a restructure. Every
-  edit inside it commits immediately through `KeymapController` (one
-  `KeybindRow` per `Command`: a `QKeySequenceEdit` capped to a single
-  chord via `setMaximumSequenceLength(1)`, plus a Reset button back to
-  that command's default) - no Save/Cancel, since there's nothing
-  buffered locally to discard. A rebind or reset that collides with
-  another command's current shortcut raises `KeybindConflictError` down
-  in `Preferences` (see `KeymapController`/`Preferences` above) rather
-  than silently letting two commands share a key; `KeybindRow` catches
-  that, shows a `QMessageBox` naming the command that already has it,
-  and puts its `QKeySequenceEdit` back to whatever's still actually
-  bound.
+  `SettingsWindow` is a `PopupWindow` with a Keybinds section: one row
+  per `Command` (a single-chord `KeyField` plus a Reset back to that
+  command's default). Every edit commits immediately through
+  `KeymapController` - no Save/Cancel, since nothing is buffered. A
+  rebind or reset that collides with another command's current shortcut
+  raises `KeybindConflictError` down in `Preferences` (see above) rather
+  than letting two commands share a key; `SettingsWindow` catches that,
+  says (`MessageWindow`) which command already has it, and puts the field
+  back to whatever's still actually bound.
   `MeshSettingsWindow`'s numeric fields (margin, cell width/height,
   tube margin, wall thickness, bulge size) debounce their own
-  `CanvasController` calls (`_debounce`/`DEBOUNCE_MS`, separate from
+  `CanvasController` calls (a `Debouncer`, `DEBOUNCE_MS`, separate from
   `ProjectController.MESH_DEBOUNCE_MS` - that one only delays when a
   queued rebuild actually starts computing, not how many undo snapshots
   and rebuild requests get queued getting there): a field shows its new
@@ -584,7 +585,7 @@ concern, not domain state).
   whole window (`closeEvent`, checking every open project, not just the
   active one) - goes through `_confirmDiscardingChanges(controller)`
   first. A clean project returns `True` immediately, no dialog; a dirty
-  one shows a `QMessageBox` (Save / Discard / Cancel) and only returns
+  one asks (`MessageWindow`: Save / Discard / Cancel) and only returns
   `True` if the user picked Discard or a Save actually completed
   (`_saveController`, prompting via Save As if the project was never
   saved) - `False` (Cancel, or a prompted Save As itself cancelled) means
@@ -640,9 +641,10 @@ concern, not domain state).
   `QOpenGLWidget` doing one flat-shaded draw call per palette color (plus
   the base plate) straight off `Project.mesh.meshes`, with simple
   orbit/pan/zoom camera controls.
-- **`exportDialog.py`** — `ExportDialog`: File > Export's window - a live
-  `MeshElement` preview, the destination path, cell-size steppers (driving
-  the same `CanvasController.setCellWidth`/`setCellHeight` the mesh
-  settings card uses), and the save-guard/warnings checks from
+- **`exportDialog.py`** — `ExportDialog`: File > Export's modal
+  `PopupWindow` - a live `MeshElement` preview, the destination folder,
+  the cell size (`cellSizeFields`, the same row and the same debounced
+  `CanvasController.setCellWidth`/`setCellHeight` calls Mesh Settings
+  uses), and the save-guard/warnings checks from
   `objExport.py` (`unnamedColorIndices`, `duplicateColorNames`,
   `mesh.warnings`) surfaced before the user can hit Export.
