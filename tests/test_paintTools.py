@@ -438,3 +438,206 @@ def test_swap_colors_exchanges_primary_and_secondary():
     seen.clear()
     state.swapColors()  # same on both sides: nothing to announce
     assert seen == []
+
+
+# -- layer brush raise / lower -------------------------------------------------
+
+def _layerBrush(mode, size=1):
+    tool = BrushLayerTool(PaintState(layer=9))
+    tool.selections.update(mode=mode, size=size)
+    return tool
+
+
+def test_layer_brush_defaults_to_draw_and_offers_raise_and_lower():
+    tool = BrushLayerTool(PaintState())
+    assert tool.selections["mode"] == "draw"
+    assert set(tool.options["mode"].options.values()) == {"draw", "raise", "lower"}
+
+
+def test_layer_brush_raise_moves_each_brushed_cell_up_by_one(controller):
+    canvas = controller.project.canvas
+    canvas.layers[3, :] = [1, 2, 3, 4, 5, 6]
+    tool = _layerBrush("raise")
+
+    tool.onPress(controller.canvasController, (3, 0))
+    tool.onDrag(controller.canvasController, (3, 5))
+    tool.onRelease(controller.canvasController, (3, 5))
+
+    assert list(canvas.layers[3]) == [2, 3, 4, 5, 6, 7]
+    assert (canvas.layers[:3] == -1).all() and (canvas.layers[4:] == -1).all()
+
+
+def test_layer_brush_raise_counts_once_per_stroke_however_often_it_passes(controller):
+    canvas = controller.project.canvas
+    canvas.layers[:] = 2
+    tool = _layerBrush("raise", size=2)
+
+    tool.onPress(controller.canvasController, (3, 3))
+    for pos in [(3, 4), (3, 3), (3, 2), (3, 3), (3, 3)]:
+        tool.onDrag(controller.canvasController, pos)
+    tool.onRelease(controller.canvasController, (3, 3))
+
+    assert set(np.unique(canvas.layers)) == {2, 3}
+
+    # A new stroke raises again.
+    tool.onPress(controller.canvasController, (3, 3))
+    tool.onRelease(controller.canvasController, (3, 3))
+    assert canvas.layers[3, 3] == 4
+
+
+def test_layer_brush_raise_on_an_empty_cell_places_layer_one(controller):
+    canvas = controller.project.canvas
+    assert canvas.layers[3, 3] == -1
+    tool = _layerBrush("raise")
+    tool.onPress(controller.canvasController, (3, 3))
+    tool.onRelease(controller.canvasController, (3, 3))
+    assert canvas.layers[3, 3] == 1
+
+
+def test_layer_brush_lower_empties_a_one_and_leaves_empty_cells_alone(controller):
+    canvas = controller.project.canvas
+    canvas.layers[3, 1] = 1
+    canvas.layers[3, 2] = 4
+    tool = _layerBrush("lower")
+
+    tool.onPress(controller.canvasController, (3, 0))
+    tool.onDrag(controller.canvasController, (3, 2))
+    tool.onRelease(controller.canvasController, (3, 2))
+
+    assert canvas.layers[3, 0] == -1  # was empty, untouched
+    assert canvas.layers[3, 1] == 0  # 1 lowered to empty
+    assert canvas.layers[3, 2] == 3
+
+
+def test_layer_brush_raise_stroke_undoes_as_one_step(app):
+    controller = app.activeController
+    canvas = controller.project.canvas
+    canvas.layers[:] = 1
+    tc = app.toolController
+    tc.setActiveTool("brushLayer")
+    tc.registry.activeTool.selections.update(mode="raise", size=1)
+
+    tc.press((3, 0))
+    tc.drag((3, 5))
+    tc.release((3, 5))
+    assert (canvas.layers[3] == 2).all()
+
+    controller.undo()
+    assert (canvas.layers == 1).all()
+
+
+# -- paint edits stay inside the selection -------------------------------------
+
+def _selectColumns(canvas, cols):
+    canvas.deselectAll()
+    canvas.selection[:, cols] = True
+
+
+def test_brush_color_paints_only_selected_cells(controller):
+    canvas = controller.project.canvas
+    green = _colorIndex(canvas, GREEN)
+    before = canvas.map.copy()
+    _selectColumns(canvas, slice(0, 3))
+    tool = BrushColorTool(PaintState(color=green))
+    tool.selections["size"] = 1
+
+    tool.onPress(controller.canvasController, (3, 0))
+    tool.onDrag(controller.canvasController, (3, 5))
+
+    assert all(canvas.map[3, c] == green for c in range(3))
+    assert np.array_equal(canvas.map[:, 3:], before[:, 3:])
+
+
+def test_brush_layer_draw_raise_and_lower_paint_only_selected_cells(controller):
+    canvas = controller.project.canvas
+    _selectColumns(canvas, slice(0, 3))
+    for mode, expected in [("draw", 9), ("raise", 10), ("lower", 9)]:
+        tool = _layerBrush(mode)
+        tool.onPress(controller.canvasController, (3, 0))
+        tool.onDrag(controller.canvasController, (3, 5))
+        tool.onRelease(controller.canvasController, (3, 5))
+        assert (canvas.layers[3, :3] == expected).all(), mode
+        assert (canvas.layers[:, 3:] == -1).all(), mode
+
+
+def test_bucket_color_fills_only_the_selected_part_of_the_region(controller):
+    canvas = controller.project.canvas
+    green = _colorIndex(canvas, GREEN)
+    before = canvas.map.copy()
+    _selectColumns(canvas, slice(0, 3))
+    tool = BucketColorTool(PaintState(color=green))
+    tool.selections.update(contiguous=True, diagonal=False)
+
+    tool.onPress(controller.canvasController, (4, 0))  # background, inside the selection
+
+    background = before == _colorIndex(canvas, BACKGROUND)
+    assert (canvas.map[:, :3][background[:, :3]] == green).all()
+    assert np.array_equal(canvas.map[:, 3:], before[:, 3:])
+
+
+def test_contiguous_bucket_does_not_spread_through_unselected_cells(controller):
+    canvas = controller.project.canvas
+    canvas.deselectAll()
+    canvas.selection[:, 0] = True
+    canvas.selection[:, 2] = True  # column 1 between them is not selected
+    tool = BucketLayerTool(PaintState(layer=5))
+    tool.selections.update(contiguous=True, diagonal=True)
+
+    tool.onPress(controller.canvasController, (3, 0), useLayers=True)  # every cell is -1
+
+    assert (canvas.layers[:, 0] == 5).all()
+    assert (canvas.layers[:, 1:] == -1).all()
+
+
+def test_contiguous_bucket_started_outside_the_selection_fills_nothing(controller):
+    canvas = controller.project.canvas
+    _selectColumns(canvas, slice(0, 3))
+    tool = BucketLayerTool(PaintState(layer=5))
+    tool.selections.update(contiguous=True, diagonal=False)
+
+    tool.onPress(controller.canvasController, (3, 4), useLayers=True)
+
+    assert (canvas.layers == -1).all()
+
+
+def test_bucket_layer_fills_only_selected_cells(controller):
+    canvas = controller.project.canvas
+    _selectColumns(canvas, slice(0, 1))
+    tool = BucketLayerTool(PaintState(layer=5))
+    tool.selections.update(contiguous=False, diagonal=False)
+
+    tool.onPress(controller.canvasController, (3, 3), useLayers=True)  # every cell is -1
+
+    assert (canvas.layers[:, 0] == 5).all()
+    assert (canvas.layers[:, 1:] == -1).all()
+
+
+def test_paint_tools_with_nothing_selected_paint_anywhere(controller):
+    canvas = controller.project.canvas
+    assert not canvas.selection.any()
+    tool = BucketLayerTool(PaintState(layer=5))
+    tool.selections.update(contiguous=False, diagonal=False)
+    tool.onPress(controller.canvasController, (3, 3), useLayers=True)
+    assert (canvas.layers == 5).all()
+
+
+# -- eyedropper left / right through the controller ----------------------------
+
+def test_eyedropper_left_sets_primary_and_right_sets_secondary(app):
+    canvas = app.activeController.project.canvas
+    tc = app.toolController
+    tc.paintState.setColor(canvas.palette.indexOf(GREEN))
+    tc.paintState.setSecondaryColor(canvas.palette.indexOf(GREEN))
+    tc.setActiveTool("eyedropperColor")
+
+    # Right click first: its release used to raise, leaving the gesture
+    # stuck open so every later left click was ignored.
+    assert tc.press((0, 0), secondary=True)
+    tc.release((0, 0), secondary=True)
+    assert tc.paintState.secondaryColor == canvas.palette.indexOf(RED)
+    assert tc.paintState.color == canvas.palette.indexOf(GREEN)
+
+    assert tc.press((3, 3))
+    tc.release((3, 3))
+    assert tc.paintState.color == canvas.palette.indexOf(BACKGROUND)
+    assert tc.paintState.secondaryColor == canvas.palette.indexOf(RED)

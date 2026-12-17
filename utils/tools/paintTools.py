@@ -43,7 +43,8 @@ class _PaintBrushTool(FunctionalTool):
     The whole stroke is one undo step (ToolController's gesture), and
     one mesh rebuild request per drag event rather than per stamped cell.
     Ignores `useLayers`: a spatial stamp means the same thing on either
-    pane."""
+    pane. With a selection, only selected cells are painted (see
+    Canvas.editMask)."""
 
     brushPreview = True
     supportsSecondary = True
@@ -95,17 +96,35 @@ class BrushColorTool(_PaintBrushTool):
 
 
 class BrushLayerTool(_PaintBrushTool):
-    """Draws the active layer number. Layer 0 is "empty", so this is also
-    the eraser."""
+    """Three modes. "draw" paints the active layer number - layer 0 is
+    "empty", so that's also the eraser. "raise" and "lower" ignore the
+    active layer and move every brushed cell up or down by exactly one,
+    once per stroke however often the stroke passes over it (see
+    Canvas.brushShiftLayer)."""
 
     paintInputs = ("layer",)
     supportsSecondary = False
 
     def __init__(self, paintState: PaintState):
         super().__init__("brushLayer", paintState)
+        self.options["mode"] = Options("Mode", "dropdown", {"Draw": "draw", "Raise": "raise", "Lower": "lower"})
+        self.selections["mode"] = "draw"
+        self._shifted = None  # cells raise/lower already moved this stroke
+
+    def onPress(self, controller, pos, useLayers=False, secondary=False):
+        self._shifted = np.zeros(controller.project.canvas.layers.shape, dtype=bool)
+        super().onPress(controller, pos, useLayers, secondary)
+
+    def onRelease(self, controller, pos, useLayers=False, secondary=False):
+        super().onRelease(controller, pos, useLayers, secondary)
+        self._shifted = None
 
     def _stamp(self, canvas, pos, secondary):
-        canvas.brushPaintLayer(pos, self.selections["size"], self.paintState.layer)
+        mode = self.selections["mode"]
+        if mode == "draw":
+            canvas.brushPaintLayer(pos, self.selections["size"], self.paintState.layer)
+        else:
+            canvas.brushShiftLayer(pos, self.selections["size"], 1 if mode == "raise" else -1, self._shifted)
 
 
 # -- buckets -----------------------------------------------------------------
@@ -118,7 +137,9 @@ class _BucketFillTool(FunctionalTool):
     independent of what's being painted, so a layer bucket on the color
     canvas assigns a height to a whole colored shape, and a color bucket
     on the layer canvas colors a whole height. As with the brushes, only
-    the color bucket takes a right click (it fills the secondary color)."""
+    the color bucket takes a right click (it fills the secondary color).
+    With a selection, the fill only covers and spreads through selected
+    cells (see Canvas.editMask/regionMask)."""
 
     def __init__(self, name: str, paintState: PaintState):
         super().__init__(

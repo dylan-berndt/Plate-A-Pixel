@@ -61,7 +61,9 @@ class FunctionalTool(Tool):
 
     onPress is the only handler a tool must implement - onDrag/onRelease
     default to no-ops for tools (like Wand) that only care about a single
-    click.
+    click. The defaults take `secondary` too: a supportsSecondary tool
+    that leaves one of them out (the eyedropper has no onRelease) still
+    gets `secondary=True` passed to it on a right-click gesture.
 
     `useLayers` says which canvas view the gesture started on (see
     CanvasArea/LayerCanvasArtist) - False for the color canvas, True for
@@ -76,10 +78,10 @@ class FunctionalTool(Tool):
     def onPress(self, controller, pos, useLayers=False):
         raise NotImplementedError
 
-    def onDrag(self, controller, pos, useLayers=False):
+    def onDrag(self, controller, pos, useLayers=False, secondary=False):
         pass
 
-    def onRelease(self, controller, pos, useLayers=False):
+    def onRelease(self, controller, pos, useLayers=False, secondary=False):
         pass
 
 
