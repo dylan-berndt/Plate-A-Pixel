@@ -68,14 +68,26 @@ def losslessScale(image):
     return 1
 
 
-def _pack(rgb):
-    """(..., 3) uint8 -> (...) int32, one integer per color."""
-    rgb = rgb.astype(np.int32)
-    return (rgb[..., 0] << 16) | (rgb[..., 1] << 8) | rgb[..., 2]
+_TRANSPARENT = -1  # a transparent pixel, packed (see _pack)
 
 
-def _unpack(packed):
-    return np.stack([(packed >> 16) & 255, (packed >> 8) & 255, packed & 255], axis=-1).astype(np.uint8)
+def _pack(pixels):
+    """(..., 3 or 4) uint8 -> (...) int32, one integer per color; with an
+    alpha channel, every transparent pixel is _TRANSPARENT."""
+    rgb = pixels[..., :3].astype(np.int32)
+    packed = (rgb[..., 0] << 16) | (rgb[..., 1] << 8) | rgb[..., 2]
+    if pixels.shape[-1] == 4:
+        packed = np.where(pixels[..., 3] == 0, _TRANSPARENT, packed)
+    return packed
+
+
+def _unpack(packed, channels):
+    out = np.stack([(packed >> 16) & 255, (packed >> 8) & 255, packed & 255], axis=-1).astype(np.uint8)
+    if channels == 4:
+        transparent = packed == _TRANSPARENT
+        out[transparent] = 0
+        out = np.concatenate([out, np.where(transparent, 0, 255).astype(np.uint8)[..., None]], axis=-1)
+    return out
 
 
 def _centre(b, scale):
@@ -99,32 +111,62 @@ def _mode(b, scale):
     centre = _pack(_centre(b, scale)).reshape(-1)
     centreCount = (flat == centre[:, None]).sum(axis=1)
     chosen = np.where(centreCount == modeCount, centre, modeColor)
-    return _unpack(chosen.reshape(packed.shape[:2]))
+    return _unpack(chosen.reshape(packed.shape[:2]), b.shape[-1])
 
 
 def _average(image, scale, pixelsPerStrip=1 << 20):
     image = trimmed(image, scale)
     rows, cols = gridSize(image.shape, scale)
-    out = np.empty((rows, cols, 3), dtype=np.uint8)
+    channels = image.shape[2]
+    out = np.zeros((rows, cols, channels), dtype=np.uint8)
     # A strip of block rows at a time, so a large photo never needs a
     # full-size float copy in LAB.
     stripRows = max(1, pixelsPerStrip // max(1, image.shape[1] * scale))
     for start in range(0, rows, stripRows):
         stop = min(rows, start + stripRows)
-        lab = rgbToLab(blocks(image[start * scale:stop * scale], scale))
-        out[start:stop] = labToRgb(lab.mean(axis=2))
+        b = blocks(image[start * scale:stop * scale], scale)
+        lab = rgbToLab(np.ascontiguousarray(b[..., :3]))
+        if channels == 3:
+            out[start:stop] = labToRgb(lab.mean(axis=2))
+            continue
+        # With transparency: a block more than half transparent is
+        # transparent; otherwise the mean of its opaque pixels alone.
+        opaque = b[..., 3] > 0
+        count = opaque.sum(axis=2)
+        mean = (lab * opaque[..., None]).sum(axis=2) / np.maximum(count, 1)[..., None]
+        keep = count * 2 >= b.shape[2]
+        strip = out[start:stop]
+        strip[keep, :3] = labToRgb(mean[keep])
+        strip[keep, 3] = 255
+    return out
+
+
+def normalizeAlpha(image):
+    """(h, w, 4) RGBA with every pixel fully opaque or fully transparent:
+    under half opacity is transparent, and a transparent pixel's hidden
+    color is cleared to 0 - so it can't count as a color, or make a block
+    look mixed. RGB (3 channels) is returned unchanged."""
+    image = np.asarray(image, dtype=np.uint8)
+    if image.shape[-1] != 4:
+        return image
+    transparent = image[..., 3] < 128
+    out = image.copy()
+    out[transparent] = 0
+    out[~transparent, 3] = 255
     return out
 
 
 def pixelate(image, scale, method="nearest"):
-    """(rows, cols, 3) uint8: `image` (h, w, 3 uint8 RGB) as pixel art at
-    `scale`, by `method` (one of METHODS). Flat blocks come out the same
-    whichever method is used."""
+    """(rows, cols, channels) uint8: `image` (h, w, 3 uint8 RGB, or 4 with
+    alpha - see normalizeAlpha) as pixel art at `scale`, by `method` (one of
+    METHODS). Flat blocks come out the same whichever method is used. With
+    alpha, a block comes out transparent by the same method: its centre,
+    the most common (transparent counts as a color), or more than half."""
     if method not in METHODS:
         raise ValueError(f"Unknown pixelation method {method!r}")
     if scale < 1:
         raise ValueError("Scale must be at least 1")
-    image = np.asarray(image, dtype=np.uint8)
+    image = normalizeAlpha(image)
     if scale == 1:
         return image.copy()
     if method == "average":

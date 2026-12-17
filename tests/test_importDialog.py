@@ -114,3 +114,15 @@ def test_cancelling_the_dialog_opens_nothing(monkeypatch, tmp_path):
     app = AppController()
     assert AppWindow(app).openImage(str(path)) is None
     assert app.projectControllers == []
+
+
+def test_transparent_pixels_show_and_import_as_nothing():
+    from utils.data.canvas import NOTHING
+    art = make_pixel_art(block_size=2)
+    image = np.concatenate([art, np.full(art.shape[:2] + (1,), 255, np.uint8)], axis=-1)
+    image[:2, :2, 3] = 0  # the top-left pixel of the art, see-through
+    dialog = _dialog(image)
+    assert dialog._preview._buffer[0, 0, 3] == 0
+    dialog._preview.grab()  # draws the checkerboard under it without raising
+    dialog._import()
+    assert dialog.canvas.map[0, 0] == NOTHING

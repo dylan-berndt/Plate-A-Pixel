@@ -19,7 +19,7 @@ def hexColor(color):
 NOTHING_TIP = "Nothing (erases the pixel)"
 
 
-def _paintNothing(painter, rect, theme):
+def paintNothing(painter, rect, theme):
     """The "nothing" color: the canvas's checkerboard, in two-art-pixel
     checks, as what shows through a pixel that isn't there."""
     painter.fillRect(rect, QColor(theme.paper))
@@ -40,7 +40,7 @@ def _paintSwatches(painter, swatches, frame, shadowColor, theme):
         painter.fillRect(rect.translated(SHADOW, SHADOW).adjusted(0, 0, grow, grow), shadowColor)
     for rect, color in swatches:
         if color is None:
-            _paintNothing(painter, rect, theme)
+            paintNothing(painter, rect, theme)
         else:
             painter.fillRect(rect, color)
         painter.drawPixmap(rect.topLeft(), frame)
@@ -164,7 +164,7 @@ class CurrentColors(QWidget):
                          self._shadowColor)
         for rect, color in zip(rects, self._colors):
             if color is None:
-                _paintNothing(painter, rect, self._theme)
+                paintNothing(painter, rect, self._theme)
             else:
                 painter.fillRect(rect, color)
             painter.drawPixmap(rect.topLeft(), self._frame)

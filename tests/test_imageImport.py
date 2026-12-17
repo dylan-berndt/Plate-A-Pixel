@@ -19,7 +19,8 @@ def test_clean_pixel_art_starts_lossless_with_its_own_colors():
     assert settings.scale == 4 and settings.palette == OWN
     assert not importer.needsMethod(4)
     assert importer.resultSize(4) == (6, 6)
-    assert np.array_equal(importer.preview(settings), _grid())
+    assert np.array_equal(importer.preview(settings)[..., :3], _grid())
+    assert (importer.preview(settings)[..., 3] == 255).all()
 
 
 def test_own_colors_map_every_pixel_exactly():
@@ -80,7 +81,7 @@ def test_noisy_pixel_art_takes_each_blocks_mode_before_matching():
     assert importer.losslessScale == 1
     assert importer.needsMethod(4)
     settings = ImportSettings(scale=4, method="mode", palette=OWN)
-    assert np.array_equal(importer.preview(settings), _grid())
+    assert np.array_equal(importer.preview(settings)[..., :3], _grid())
 
 
 def test_the_method_only_matters_where_blocks_mix():
@@ -106,8 +107,86 @@ def test_a_trimmed_scale_shrinks_the_result():
     assert importer.canvas(ImportSettings(scale=4)).map.shape == (6, 4)
 
 
-def test_load_image_forces_rgb(tmp_path):
+def test_load_image_gives_rgba(tmp_path):
     path = tmp_path / "gray.png"
     Image.fromarray(np.full((4, 4), 128, dtype=np.uint8), mode="L").save(path)
     image = loadImage(str(path))
-    assert image.shape == (4, 4, 3) and image.dtype == np.uint8
+    assert image.shape == (4, 4, 4) and image.dtype == np.uint8
+    assert (image[..., 3] == 255).all()
+
+
+# -- transparency ---------------------------------------------------------------------
+
+def _rgba(image, transparent=()):
+    rgba = np.concatenate([image, np.full(image.shape[:2] + (1,), 255, np.uint8)], axis=-1)
+    for y, x in transparent:
+        rgba[y, x] = (90, 90, 90, 0)  # hidden color under a transparent pixel
+    return rgba
+
+
+def test_load_image_turns_faint_pixels_transparent_and_clears_their_color(tmp_path):
+    rgba = np.zeros((2, 2, 4), np.uint8)
+    rgba[0, 0] = (200, 10, 10, 255)
+    rgba[0, 1] = (200, 10, 10, 200)  # mostly opaque: kept, made opaque
+    rgba[1, 0] = (200, 10, 10, 100)  # mostly transparent: transparent
+    path = tmp_path / "alpha.png"
+    Image.fromarray(rgba, mode="RGBA").save(path)
+    image = loadImage(str(path))
+    assert image[0, 1].tolist() == [200, 10, 10, 255]
+    assert image[1, 0].tolist() == [0, 0, 0, 0] and image[1, 1].tolist() == [0, 0, 0, 0]
+
+
+def test_transparent_pixels_come_in_as_nothing_and_are_not_colors():
+    from utils.data.canvas import NOTHING
+    image = _rgba(make_pixel_art(block_size=1), transparent=[(3, 3), (4, 4)])
+    importer = ImageImport(image)
+    settings = importer.defaults()
+    assert settings.scale == 1
+    canvas = importer.canvas(settings)
+    assert canvas.map[3, 3] == NOTHING and canvas.map[4, 4] == NOTHING
+    assert (canvas.map != NOTHING).sum() == 36 - 2
+    assert len(canvas.palette) == 3  # the hidden gray is no color
+    assert importer.preview(settings)[3, 3, 3] == 0
+
+
+def test_a_transparent_border_does_not_stop_lossless_scaling():
+    image = _rgba(make_pixel_art(block_size=4))
+    image[:4, :4] = (12, 34, 56, 0)  # the whole top-left block see-through, color hidden
+    image[0, 0, :3] = (99, 99, 99)   # ...with a different hidden color in one pixel
+    importer = ImageImport(image)
+    assert importer.losslessScale == 4
+    assert importer.canvas(importer.defaults()).map[0, 0] == -1
+
+
+@pytest.mark.parametrize("method, expectNothing", [("nearest", True), ("mode", True), ("average", True)])
+def test_a_mostly_transparent_block_is_nothing_by_every_method(method, expectNothing):
+    from utils.data.pixelate import pixelate
+    block = np.zeros((3, 3, 4), np.uint8)
+    block[0, 0] = block[0, 1] = (200, 30, 30, 255)  # 2 of 9 opaque, centre transparent
+    assert (pixelate(block, 3, method)[0, 0, 3] == 0) == expectNothing
+
+
+def test_average_ignores_transparent_pixels_in_a_mostly_opaque_block():
+    from utils.data.pixelate import pixelate
+    block = np.zeros((2, 2, 4), np.uint8)
+    block[...] = (200, 30, 30, 255)
+    block[0, 0] = (0, 0, 0, 0)  # 1 of 4 transparent: its black must not darken the average
+    assert pixelate(block, 2, "average")[0, 0].tolist() == [200, 30, 30, 255]
+
+
+def test_mode_counts_transparency_as_a_color():
+    from utils.data.pixelate import pixelate
+    block = np.zeros((3, 3, 4), np.uint8)
+    block[...] = (0, 0, 0, 0)
+    block[0] = (10, 200, 10, 255)  # 3 green, 6 transparent
+    block[1, 1] = (10, 200, 10, 255)  # centre green: 4 green, 5 transparent
+    assert pixelate(block, 3, "mode")[0, 0, 3] == 0
+    block[2, 0] = (10, 200, 10, 255)  # 5 green, 4 transparent
+    assert pixelate(block, 3, "mode")[0, 0].tolist() == [10, 200, 10, 255]
+
+
+def test_a_fully_transparent_image_imports_as_all_nothing():
+    importer = ImageImport(np.zeros((4, 4, 4), np.uint8))
+    for source in (OWN, GENERATE):
+        canvas = importer.canvas(ImportSettings(scale=1, palette=source))
+        assert len(canvas.palette) == 0 and (canvas.map == -1).all()

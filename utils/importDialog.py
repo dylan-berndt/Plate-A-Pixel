@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QVBoxLayout, QWidget
 
 from .ui.base import Theme
 from .ui.sprites import STANDARD_SCALE
+from .ui.swatches import paintNothing
 from .ui.elements import (
     PopupWindow, MessageWindow, BubbleButton, NumberField, SegmentedControl, Text, labelled, row,
 )
@@ -17,20 +18,22 @@ from .data.pixelate import METHODS
 
 class _PixelPreview(QWidget):
     """The result, scaled to fit: by a whole number when it's smaller than
-    the box, so its pixels stay sharp and even."""
+    the box, so its pixels stay sharp and even. Its transparent pixels show
+    the checkerboard, as on the canvas."""
 
     def __init__(self, size, theme: Theme, **kwargs):
         super().__init__(**kwargs)
         self.setFixedSize(size, size)
+        self._theme = theme
         self._fill = QColor(theme.clay300)
         self._line = QColor(theme.ink)
         self._image = None
         self._buffer = None
 
-    def setPixels(self, rgb):
-        self._buffer = np.ascontiguousarray(rgb, dtype=np.uint8)  # QImage doesn't copy what it wraps
+    def setPixels(self, rgba):
+        self._buffer = np.ascontiguousarray(rgba, dtype=np.uint8)  # QImage doesn't copy what it wraps
         rows, cols = self._buffer.shape[:2]
-        self._image = QImage(self._buffer.data, cols, rows, cols * 3, QImage.Format_RGB888)
+        self._image = QImage(self._buffer.data, cols, rows, cols * 4, QImage.Format_RGBA8888)
         self.update()
 
     def paintEvent(self, event):
@@ -47,6 +50,8 @@ class _PixelPreview(QWidget):
             width, height = cols * zoom, rows * zoom
             target = QRectF(inner.x() + (inner.width() - width) / 2, inner.y() + (inner.height() - height) / 2,
                             width, height)
+            # Transparent pixels come in as nothing: the checkerboard shows through.
+            paintNothing(painter, target.toAlignedRect(), self._theme)
             painter.drawImage(target, self._image)
         painter.end()
 
@@ -64,7 +69,7 @@ class _PreviewWorker(QThread):
     def run(self):
         needsMethod = self._importer.needsMethod(self._settings.scale)
         palette, colorMap = self._importer.result(self._settings)
-        self.finishedPreview.emit(self._settings, palette.colors[colorMap], len(palette), needsMethod)
+        self.finishedPreview.emit(self._settings, ImageImport._render(palette, colorMap), len(palette), needsMethod)
 
 
 class ImportImageDialog(PopupWindow):
