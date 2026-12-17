@@ -1,6 +1,6 @@
 from PySide6.QtWidgets import QWidget, QHBoxLayout
 
-from .elements import SpriteButton, Panel, Theme, buildOptionWidget
+from .elements import SpriteButton, Panel, Theme, buildOptionWidget, EDGE_INSET
 from .sprites import STANDARD_SCALE
 
 
@@ -26,7 +26,7 @@ class ToolOptionsBar(Panel):
         self.setFixedHeight(self.HEIGHT)
 
         self._layout = QHBoxLayout(self)
-        self._layout.setContentsMargins(6, 0, 6, 0)
+        self._layout.setContentsMargins(EDGE_INSET, 0, EDGE_INSET, 0)
         self._layout.setSpacing(6)
 
         self._optionsContainer = QWidget()

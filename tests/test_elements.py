@@ -26,7 +26,7 @@ def test_tab_bar_survives_repeated_set_tabs_with_deferred_deletion_flushed():
         # deterministic, rather than relying on processEvents() timing.
         QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)  # should not raise
 
-    assert bar._layout.count() == 3  # 2 tabs + the persistent new-tab button
+    assert bar._layout.count() == 4  # 2 tabs + the persistent new-tab button + the trailing stretch
 
 
 # -- buttons -------------------------------------------------------------------

@@ -9,6 +9,10 @@ from .nineSlice import paintBubble, BUBBLE_BORDER
 from .sprites import sprite, STANDARD_SCALE
 from .frameless import WindowDragger, toggleMaximized
 
+# How far text and controls sit in from a column's or bar's edge: the menu
+# names, the tool rail's headings and the options bar line up on it.
+EDGE_INSET = 3 * STANDARD_SCALE
+
 
 class Text(QLabel):
     def __init__(self, text, **kwargs):
@@ -622,7 +626,11 @@ class Debouncer(QObject):
 
 class _ViewModeButton(QPushButton):
     """One Canvas/Layer/Mesh tab: the sprite is its left end, and the
-    sprite's last column repeated is the rest of it."""
+    sprite's last column repeated is the rest of it. Each tab tucks OVERLAP
+    under the next one, as drawn, so its fill shows in the next tab's
+    rounded corner."""
+
+    OVERLAP = 3 * STANDARD_SCALE
 
     def __init__(self, text: str, theme: Theme, **kwargs):
         super().__init__(text, **kwargs)
@@ -662,10 +670,6 @@ class ViewModeTabs(QWidget):
         self._onChange = onChange
         self._active = active if active is not None else modes[0]
 
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-
         # Plain (non-checkable) buttons, not a QButtonGroup of checkables -
         # a checkable button toggles itself off on a second click, which
         # would let the user click the active tab into an unselected
@@ -673,9 +677,8 @@ class ViewModeTabs(QWidget):
         # of fighting Qt's default toggle behavior.
         self._buttons = {}
         for mode in modes:
-            button = _ViewModeButton(mode, theme)
+            button = _ViewModeButton(mode, theme, parent=self)
             button.clicked.connect(lambda checked=False, m=mode: self._select(m))
-            layout.addWidget(button)
             self._buttons[mode] = button
 
         self._applyStyles()
@@ -684,8 +687,18 @@ class ViewModeTabs(QWidget):
             self.parentWidget().installEventFilter(self)
 
     def _place(self):
-        # In no layout, so nothing else sizes or positions it.
-        self.adjustSize()
+        # Placed by hand, not by a layout: each tab but the last is OVERLAP
+        # wider than its text needs and tucked that far under the next one
+        # (created later, so drawn on top). Nothing else sizes or positions
+        # this widget either - it's in no layout.
+        x = 0
+        buttons = list(self._buttons.values())
+        for index, button in enumerate(buttons):
+            width = button.sizeHint().width()
+            overlap = _ViewModeButton.OVERLAP if index < len(buttons) - 1 else 0
+            button.setGeometry(x, 0, width + overlap, button.height())
+            x += width
+        self.setFixedSize(x, buttons[0].height())
         if self.parentWidget() is not None:
             self.move(self.parentWidget().width() - self.width(), 0)
 
@@ -774,7 +787,6 @@ class TabBar(Panel):
         self._layout = QHBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
         self._layout.setSpacing(3 * STANDARD_SCALE)
-        self._layout.setAlignment(Qt.AlignLeft)
         self._newTabButton = GlyphButton("+", onClick=onNewTab, color=theme.paper)
 
     def setTabs(self, entries):
@@ -814,6 +826,7 @@ class TabBar(Panel):
             self._layout.addWidget(tab)
             self._tabs.append(tab)
         self._layout.addWidget(self._newTabButton)
+        self._layout.addStretch(1)  # packs the tabs left; each fills the strip's height
 
     def setDirty(self, index: int, dirty: bool):
         if 0 <= index < len(self._tabs):

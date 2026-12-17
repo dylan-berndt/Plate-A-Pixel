@@ -4,7 +4,7 @@ from PySide6.QtCore import Signal, Qt
 
 from .base import Theme
 from .sprites import STANDARD_SCALE
-from .elements import WindowControls
+from .elements import WindowControls, EDGE_INSET
 from .frameless import WindowDragger, toggleMaximized
 
 
@@ -48,6 +48,12 @@ class MenuBar(QMenuBar):
     drift from what KeymapController/SettingsWindow actually have bound."""
 
     HEIGHT = 10 * STANDARD_SCALE
+    # The names sit DIVIDER_GAP either side of each "|". Qt spaces the first
+    # name from the edge the same as the rest, so the whole gap is in each
+    # name's padding: EDGE_INSET on the left (the first name lines up with
+    # the rail's headings), the rest on the right.
+    DIVIDER_GAP = 4 * STANDARD_SCALE
+    PADDING_RIGHT = 2 * DIVIDER_GAP + STANDARD_SCALE - EDGE_INSET
 
     exportRequested = Signal()
     settingsRequested = Signal()
@@ -66,8 +72,8 @@ class MenuBar(QMenuBar):
         # since the app-wide QWidget{background:...} rule (see Theme.
         # stylesheet) is light and would otherwise cascade here too.
         self.setStyleSheet(f"""
-            QMenuBar {{ background: {theme.clay950}; color: {theme.paper}; padding: 0 4px; }}
-            QMenuBar::item {{ background: transparent; padding: 2px 10px 0 10px; }}
+            QMenuBar {{ background: {theme.clay950}; color: {theme.paper}; padding: 0; spacing: 0; }}
+            QMenuBar::item {{ background: transparent; padding: 2px {self.PADDING_RIGHT}px 0 {EDGE_INSET}px; }}
             QMenuBar::item:selected {{ background: rgba(255, 255, 255, 0.12); }}
         """)
 
@@ -135,7 +141,8 @@ class MenuBar(QMenuBar):
         for action in self.actions()[:-1]:
             rect = self.actionGeometry(action)
             painter.fillRect(
-                rect.right(), rect.center().y() - 4, STANDARD_SCALE, 5 * STANDARD_SCALE, self._dividerColor,
+                rect.right() + 1 - self.PADDING_RIGHT + self.DIVIDER_GAP, rect.center().y() - 4,
+                STANDARD_SCALE, 5 * STANDARD_SCALE, self._dividerColor,
             )
         painter.end()
 

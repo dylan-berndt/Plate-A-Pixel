@@ -1,6 +1,7 @@
 from PySide6.QtWidgets import QVBoxLayout, QGridLayout, QButtonGroup
 
-from .elements import ToolTileButton, SectionLabel, Panel, Theme
+from .elements import ToolTileButton, SectionLabel, Panel, Theme, EDGE_INSET
+from .toolOptionsBar import ToolOptionsBar
 
 # What the rail shows, top to bottom: (group title, [(tool name, sprite,
 # tooltip), ...]) - tool names are ToolController's registry names (the
@@ -38,9 +39,7 @@ class ToolRail(Panel):
         self._toolController = toolController
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(6, 8, 6, 8)
         layout.setSpacing(6)
-        layout.setAlignment(layout.alignment())
 
         self._toolGroup = QButtonGroup(self)
         self._toolGroup.setExclusive(True)
@@ -66,6 +65,11 @@ class ToolRail(Panel):
             layout.addLayout(grid)
 
         layout.addStretch(1)
+        # Lowered so the first heading (Color) is level with the options
+        # bar's first label (Mode), both centred in the bar's height.
+        headingHeight = layout.itemAt(0).widget().sizeHint().height()
+        top = (ToolOptionsBar.HEIGHT - theme.borderWidth - headingHeight) // 2
+        layout.setContentsMargins(EDGE_INSET, top, EDGE_INSET, EDGE_INSET)
 
         self._toolController.activeToolChanged.connect(self._onActiveToolChanged)
         self._onActiveToolChanged(self._toolController.registry.activeTool)
