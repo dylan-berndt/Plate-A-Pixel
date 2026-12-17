@@ -53,6 +53,7 @@ class MenuBar(QMenuBar):
     # name's padding: EDGE_INSET on the left (the first name lines up with
     # the rail's headings), the rest on the right.
     DIVIDER_GAP = 4 * STANDARD_SCALE
+    TEXT_TOP = 3 * STANDARD_SCALE  # as drawn; the item padding puts the names there, and the "|" matches
     PADDING_RIGHT = 2 * DIVIDER_GAP + STANDARD_SCALE - EDGE_INSET
 
     exportRequested = Signal()
@@ -73,7 +74,7 @@ class MenuBar(QMenuBar):
         # stylesheet) is light and would otherwise cascade here too.
         self.setStyleSheet(f"""
             QMenuBar {{ background: {theme.clay950}; color: {theme.paper}; padding: 0; spacing: 0; }}
-            QMenuBar::item {{ background: transparent; padding: 2px {self.PADDING_RIGHT}px 0 {EDGE_INSET}px; }}
+            QMenuBar::item {{ background: transparent; padding: 4px {self.PADDING_RIGHT}px 0 {EDGE_INSET}px; }}
             QMenuBar::item:selected {{ background: rgba(255, 255, 255, 0.12); }}
         """)
 
@@ -141,7 +142,7 @@ class MenuBar(QMenuBar):
         for action in self.actions()[:-1]:
             rect = self.actionGeometry(action)
             painter.fillRect(
-                rect.right() + 1 - self.PADDING_RIGHT + self.DIVIDER_GAP, rect.center().y() - 4,
+                rect.right() + 1 - self.PADDING_RIGHT + self.DIVIDER_GAP, self.TEXT_TOP,
                 STANDARD_SCALE, 5 * STANDARD_SCALE, self._dividerColor,
             )
         painter.end()

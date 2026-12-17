@@ -55,9 +55,10 @@ class SectionLabel(Text):
 
 
 def paintDivider(painter, x, height):
-    """The "|" at `x`, level with the capitals of a line of text centred in
-    `height`."""
-    painter.drawPixmap(x, (height - 12) // 2, sprite("dividers/divider_inline", STANDARD_SCALE))
+    """The "|" at `x`, on the same rows as the capitals of a line of text
+    centred in `height` (the "|" is exactly as tall as they are)."""
+    divider = sprite("dividers/divider_inline", STANDARD_SCALE)
+    painter.drawPixmap(x, (height - divider.height()) // 2, divider)
 
 
 class Panel(QWidget):
@@ -316,7 +317,7 @@ class BubbleButton(QPushButton):
     HEIGHT = 13 * STANDARD_SCALE
 
     def __init__(self, text: str = "", onClick=None, checkable: bool = False, joinLeft: bool = False,
-                 joinRight: bool = False, padding: str = "2px 6px 0 8px", theme: Theme = None, **kwargs):
+                 joinRight: bool = False, padding: str = "0 6px 0 8px", theme: Theme = None, **kwargs):
         super().__init__(text, **kwargs)
         theme = theme or Theme()
         self._joins = {"joinLeft": joinLeft, "joinRight": joinRight}
@@ -500,7 +501,9 @@ class BubbleLineEdit(QLineEdit):
         theme = theme or Theme()
         self.setFrame(False)
         t = BUBBLE_BORDER
-        self.setStyleSheet("QLineEdit { background: transparent; border: none; padding: 3px; }")
+        # 1px more padding below than above puts the text on the art-pixel
+        # grid, centred in the bubble's face as drawn.
+        self.setStyleSheet("QLineEdit { background: transparent; border: none; padding: 2px 3px 3px 3px; }")
         self.setTextMargins(t + 2, t, t + 2, t)
 
     def paintEvent(self, event):
@@ -638,7 +641,8 @@ class _ViewModeButton(QPushButton):
         self.setCursor(Qt.PointingHandCursor)
         self.setFixedHeight(sprite("controls/view_tab_active", STANDARD_SCALE).height())
         self.setStyleSheet(
-            f"QPushButton {{ background: transparent; border: none; color: {theme.ink}; padding: 0 8px 0 10px; }}"
+            # The text sits high in the tab, as drawn (art rows 2-6 of 12).
+            f"QPushButton {{ background: transparent; border: none; color: {theme.ink}; padding: 0 8px 6px 10px; }}"
         )
 
     def setActive(self, active: bool):
