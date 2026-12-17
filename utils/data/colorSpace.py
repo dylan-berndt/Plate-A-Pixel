@@ -19,11 +19,24 @@ _EPSILON = 216 / 24389
 _KAPPA = 24389 / 27
 
 
+_C = np.arange(256) / 255.0
+# sRGB's gamma undone for every 8-bit channel value, looked up rather than
+# computed: the power function is most of the conversion's cost on a photo.
+# 8-bit input is worked in float32, which is faster and still converts
+# every one of the 16.7M colors back to itself exactly.
+_LINEAR32 = np.where(_C <= 0.04045, _C / 12.92, ((_C + 0.055) / 1.055) ** 2.4).astype(np.float32)
+_TO_XYZ32 = (_RGB_TO_XYZ.T / _WHITE).astype(np.float32)
+
+
 def rgbToLab(rgb):
     """(..., 3) 0-255 sRGB -> (..., 3) float LAB (L 0-100)."""
-    c = np.asarray(rgb, dtype=np.float64) / 255.0
-    linear = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
-    xyz = linear @ _RGB_TO_XYZ.T / _WHITE
+    rgb = np.asarray(rgb)
+    if rgb.dtype == np.uint8:
+        xyz = _LINEAR32[rgb] @ _TO_XYZ32
+    else:
+        c = rgb.astype(np.float64) / 255.0
+        linear = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+        xyz = linear @ _RGB_TO_XYZ.T / _WHITE
     f = np.where(xyz > _EPSILON, np.cbrt(xyz), (_KAPPA * xyz + 16) / 116)
     return np.stack([116 * f[..., 1] - 16, 500 * (f[..., 0] - f[..., 1]), 200 * (f[..., 1] - f[..., 2])], axis=-1)
 
