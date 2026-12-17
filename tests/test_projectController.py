@@ -1,3 +1,4 @@
+import numpy as np
 import pytest
 from PySide6.QtTest import QTest
 
@@ -6,7 +7,7 @@ from utils.data.mesh import Mesh
 from utils.data.project import Project, ViewSettings
 from utils.controllers.canvasController import CanvasController
 from utils.controllers.projectController import ProjectController, _MeshWorker
-from .fixtures import RED_BLOCK, RED_ISLAND, make_pixel_art
+from .fixtures import RED_BLOCK, RED_ISLAND, make_pixel_art, applyPaletteEdit
 from .conftest import waitForMeshWorker, spy
 
 
@@ -67,11 +68,11 @@ def test_gesture_collapses_repeated_edits_into_one_undo_step(controller):
     canvas = controller.project.canvas
     controller.beginGesture()
     with controller.editing(signal=controller.selectionChanged):
-        canvas.brushSelect((0, 0), radius=0, mode="add")
+        canvas.brushSelect((0, 0), radius=1, mode="add")  # radius=1 selects just the one cell - see Canvas._circleMask
     with controller.editing(signal=controller.selectionChanged):
-        canvas.brushSelect((0, 1), radius=0, mode="add")
+        canvas.brushSelect((0, 1), radius=1, mode="add")
     with controller.editing(signal=controller.selectionChanged):
-        canvas.brushSelect((1, 0), radius=0, mode="add")
+        canvas.brushSelect((1, 0), radius=1, mode="add")
     controller.endGesture()
 
     assert canvas.selection.sum() == 3
@@ -165,6 +166,27 @@ def test_save_writes_to_the_given_path_and_clears_dirty(controller, tmp_path):
     assert controller.project.filePath == path
 
 
+def test_save_renames_the_project_to_match_the_saved_file_and_emits_name_changed(controller, tmp_path):
+    calls = spy(controller.nameChanged)
+    path = tmp_path / "my_cool_project.pap"
+
+    controller.save(str(path))
+
+    assert controller.project.name == "my_cool_project"
+    assert len(calls) == 1
+
+
+def test_resaving_the_same_path_still_emits_name_changed(controller, tmp_path):
+    path = str(tmp_path / "test.pap")
+    controller.save(path)
+    calls = spy(controller.nameChanged)
+
+    controller.save()  # plain "Save", same path - a no-op rename
+
+    assert controller.project.name == "test"
+    assert len(calls) == 1
+
+
 def test_save_with_no_path_reuses_the_last_saved_path(controller, tmp_path):
     path = str(tmp_path / "test.pap")
     controller.save(path)
@@ -174,6 +196,39 @@ def test_save_with_no_path_reuses_the_last_saved_path(controller, tmp_path):
     controller.save()
 
     assert controller.isDirty is False
+
+
+def test_save_auto_names_unnamed_palette_entries_first(controller, tmp_path):
+    # Canvas already auto-names every entry on import (see colorNaming.py)
+    # - blank one back out to set up the "still unnamed" case save() is
+    # actually meant to backfill (a user clearing a name by hand, e.g.).
+    applyPaletteEdit(controller, lambda palette: palette.rename(0, ""))
+    palette = controller.project.canvas.palette  # after: an applied edit swaps in a new Palette
+    assert any(not entry.name for entry in palette)
+
+    controller.save(str(tmp_path / "test.pap"))
+
+    assert all(entry.name for entry in palette)
+
+
+def test_save_does_not_touch_already_named_entries(controller, tmp_path):
+    applyPaletteEdit(controller, lambda palette: palette.rename(0, "My Custom Name"))
+
+    controller.save(str(tmp_path / "test.pap"))
+
+    assert controller.project.canvas.palette[0].name == "My Custom Name"
+
+
+def test_save_without_a_path_raises_before_auto_naming_anything(controller):
+    applyPaletteEdit(controller, lambda palette: palette.rename(0, ""))
+    palette = controller.project.canvas.palette
+
+    with pytest.raises(ValueError):
+        controller.save()
+
+    # No path to save to at all - the blank set up above should still be
+    # blank; nothing should have been auto-named.
+    assert palette[0].name == ""
 
 
 def test_project_controller_owns_a_canvas_controller(controller):
@@ -297,3 +352,19 @@ def test_an_edit_that_lands_while_the_previous_worker_is_still_running_still_get
 
     assert len(ready) == 2
     assert debounced_controller.project.viewSettings.baseMargin == 2
+
+
+def test_undo_and_redo_restore_the_color_map(controller):
+    canvas = controller.project.canvas
+    original = canvas.map.copy()
+
+    with controller.editing(affectsMesh=True):
+        canvas.map[3, 3] = 1 if original[3, 3] != 1 else 2
+    edited = canvas.map.copy()
+    assert not np.array_equal(edited, original)
+
+    controller.undo()
+    assert np.array_equal(canvas.map, original)
+
+    controller.redo()
+    assert np.array_equal(canvas.map, edited)

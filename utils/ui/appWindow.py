@@ -1,30 +1,46 @@
-from PySide6.QtWidgets import QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QFileDialog, QSplitter
+from PySide6.QtWidgets import (
+    QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QFileDialog, QSplitter, QStackedLayout,
+    QSizePolicy,
+)
 from PySide6.QtCore import Qt
 
 from .base import Theme
+from .fonts import applyAppStyle
 from .menuBar import MenuBar
 from .toolOptionsBar import ToolOptionsBar
 from .toolRail import ToolRail
 from .paletteRail import PaletteRail
-from .meshSettingsPanel import MeshSettingsPanel
+from .meshSettingsWindow import MeshSettingsWindow
 from .statusBar import StatusBar
-from .elements import TabBar
-
-# A plain, literal black for every chrome outline (tool rail, tool options
-# bar, right pane) - not theme.ink (a warm near-black used elsewhere for
-# button/card borders), which read as an inconsistent "two-color" mix
-# once these larger panel outlines sat next to it.
-OUTLINE_COLOR = "#000000"
+from .settingsWindow import SettingsWindow
+from .elements import Panel, TabBar, ViewModeTabs, MessageWindow
+from .frameless import EdgeResizer
 
 
 class AppWindow(QMainWindow):
     """Assembles every top-level piece (menu bar, tab strip, tool options
-    bar, tool rail, palette rail, mesh settings, status bar) around an
-    AppController and keeps them all in sync with it. The 2D canvas view
-    and 3D mesh view (canvasElement.py/meshElement.py) are built
-    separately and slotted in via setCanvasArea/setMeshElement (see
-    main.py) rather than constructed here directly, so this class doesn't
-    import Qt-OpenGL machinery it doesn't otherwise need.
+    bar, tool rail, palette column, status bar, and the Mesh Settings popup) around an
+    AppController and keeps them all in sync with it. The color canvas,
+    layer canvas, and 3D mesh view (canvasElement.py/meshElement.py) are
+    built separately and slotted in via setCanvasArea/setLayerCanvasArea/
+    setMeshElement (see main.py) rather than constructed here directly,
+    so this class doesn't import Qt-OpenGL machinery it doesn't
+    otherwise need.
+
+    The work area is a QStackedLayout of three pages - "Canvas" (the
+    color canvas), "Layer" (the layer canvas), "Mesh" (the mesh view) -
+    with a ViewModeTabs floating over its top-left corner rather than
+    laid out beside/above it, so the tabs and whichever page is showing
+    genuinely share the same screen area. Overlapping a QOpenGLWidget
+    (the mesh page's MeshElement) with an ordinary widget only composites
+    reliably in Qt when the two are direct siblings under the *same*
+    parent (see QOpenGLWidget's own docs on overlaps and
+    Qt.WA_AlwaysStackOnTop) - so setCanvasArea/setLayerCanvasArea/
+    setMeshElement below install the real view widget directly as a page
+    of this QStackedLayout (replacing a placeholder), rather than into a
+    wrapper QWidget the way earlier versions did, which put ViewModeTabs
+    and MeshElement two parents apart and left the tabs painted under it
+    on at least one real setup despite WA_AlwaysStackOnTop being set.
 
     ProjectController has no dedicated "dirty changed" or "undo state
     changed" signal (see ARCHITECTURE.md - isDirty/canUndo/canRedo are
@@ -37,12 +53,21 @@ class AppWindow(QMainWindow):
         self._appController = appController
         self.theme = theme or Theme()
         self._exportHandler = None
+        self._settingsWindow = None
 
         self.setWindowTitle("Plate-A-Pixel")
+        # The menu row is the title bar (see MenuBar). The min/max hints keep
+        # the taskbar able to minimize and restore a frameless window.
+        self.setWindowFlags(self.windowFlags() | Qt.FramelessWindowHint | Qt.WindowMinMaxButtonsHint)
+        EdgeResizer(self)
+        applyAppStyle(self.theme)
         self.setStyleSheet(self.theme.stylesheet())
 
         self._menuBar = MenuBar(appController, theme=self.theme)
         self._menuBar.exportRequested.connect(self._onExportRequested)
+        self._menuBar.settingsRequested.connect(self._onSettingsRequested)
+        self._menuBar.meshSettingsRequested.connect(self._onMeshSettingsRequested)
+        self._menuBar.closeActiveTabRequested.connect(self._closeActiveTabFromMenu)
         self.setMenuBar(self._menuBar)
 
         central = QWidget()
@@ -53,107 +78,75 @@ class AppWindow(QMainWindow):
         self._tabBar = TabBar(
             onSelect=self._selectTab, onClose=self._closeTab, onNewTab=self._newTab, theme=self.theme,
         )
-        rootLayout.addWidget(self._tabBar)
-
         self._optionsBar = ToolOptionsBar(appController, appController.toolController, theme=self.theme)
-        # objectName-scoped for the same reason as toolRail/rightContainer
-        # below - an unscoped local stylesheet cascades to QLabel
-        # descendants (QLabel is itself a QFrame subclass).
-        self._optionsBar.setObjectName("optionsBar")
-        self._optionsBar.setAttribute(Qt.WA_StyledBackground, True)
-        self._optionsBar.setStyleSheet(f"QWidget#optionsBar {{ border: 2px solid {OUTLINE_COLOR}; }}")
-        rootLayout.addWidget(self._optionsBar)
 
+        # Three columns, each starting right under the menu: the tool rail,
+        # the document (tabs, options, work area), and the right pane. Only
+        # the right pane can be resized.
         body = QHBoxLayout()
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(0)
 
-        # Plain widget, not a splitter pane - this one was a mistake to
-        # make resizable at all; only the right pane should be.
-        self._toolRail = ToolRail(appController, appController.toolController, theme=self.theme)
-        # objectName-scoped selector, not a bare declaration list: an
-        # unscoped local stylesheet on a widget still cascades to its
-        # QLabel descendants (QLabel is itself a QFrame subclass - see the
-        # identical note on MeshSettingsPanel's card/SegmentedControl's
-        # frame), which would draw this same border down the left edge of
-        # every "LAYER" SectionLabel-style child instead of just the rail.
-        self._toolRail.setObjectName("toolRail")
-        # No longer a splitter pane, so this isn't a drag-resize floor -
-        # just a safety net so nothing else in the layout can squeeze the
-        # rail narrower than its own icons plus the margin above.
-        self._toolRail.setMinimumWidth(40)
-        self._toolRail.setAttribute(Qt.WA_StyledBackground, True)
-        # Only border-right, not a full border: this pane sits flush
-        # against the window's own left/top/bottom edges, where an outline
-        # would just double up against the window frame - only the edge
-        # facing the canvas in the middle needs one.
-        self._toolRail.setStyleSheet(
-            f"QWidget#toolRail {{ background: {self.theme.clay300}; border-right: 2px solid {OUTLINE_COLOR}; }}"
-        )
-        body.addWidget(self._toolRail)
+        self._toolRail = ToolRail(appController.toolController, theme=self.theme)
+        leftColumn = self._column(self._columnHeader("right"), self._toolRail)
+        leftColumn.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
+        body.addWidget(leftColumn)
 
-        # Only the right pane is a QSplitter (with the canvas/mesh area as
-        # its other pane) so it alone can be dragged wider/narrower.
         splitter = QSplitter(Qt.Horizontal)
-        splitter.setHandleWidth(4)
+        # The handle is the black line between the work area and right pane.
+        splitter.setHandleWidth(self.theme.borderWidth)
+        splitter.setStyleSheet(f"QSplitter::handle {{ background: {self.theme.ink}; }}")
         splitter.setChildrenCollapsible(False)
 
         centerWidget = QWidget()
-        centerLayout = QHBoxLayout(centerWidget)
-        centerLayout.setContentsMargins(0, 0, 0, 0)
-        centerLayout.setSpacing(0)
+        self._centerStack = QStackedLayout(centerWidget)
+        self._centerStack.setContentsMargins(0, 0, 0, 0)
 
-        # Filled in by setCanvasArea/setMeshElement once those views exist.
+        # Blank placeholders, each replaced in place (see _installPage)
+        # once main.py provides the real view - a plain, otherwise-unused
+        # QWidget makes the swap simple to detect (identity check) and
+        # gives QStackedLayout something valid to hold in the meantime.
         self._canvasSlot = QWidget()
-        self._canvasSlotLayout = QVBoxLayout(self._canvasSlot)
-        self._canvasSlotLayout.setContentsMargins(0, 0, 0, 0)
-        centerLayout.addWidget(self._canvasSlot, 1)
         self.canvasArea = None
+        self._centerStack.addWidget(self._canvasSlot)
+
+        self._layerCanvasSlot = QWidget()
+        self.layerCanvasArea = None
+        self._centerStack.addWidget(self._layerCanvasSlot)
 
         self._meshSlot = QWidget()
-        self._meshSlotLayout = QVBoxLayout(self._meshSlot)
-        self._meshSlotLayout.setContentsMargins(0, 0, 0, 0)
-        centerLayout.addWidget(self._meshSlot, 1)
         self.meshElement = None
+        self._centerStack.addWidget(self._meshSlot)
 
-        splitter.addWidget(centerWidget)
-
-        rightContainer = QWidget()
-        # Not an arbitrary floor: MeshSettingsPanel's rows use fixed
-        # (not shrinkable) widths sized for exactly this much space - see
-        # its CARD_CONTENT_WIDTH note - so narrower would clip a row's
-        # content rather than reflow it. The user can still widen this
-        # pane freely; just not below where it actually fits.
-        rightContainer.setMinimumWidth(250)
-        # objectName-scoped for the same reason as toolRail above - an
-        # unscoped local stylesheet here would also draw this border down
-        # every SectionLabel in PaletteRail/MeshSettingsPanel (QLabel is a
-        # QFrame subclass), not just around the pane itself.
-        rightContainer.setObjectName("rightContainer")
-        rightContainer.setAttribute(Qt.WA_StyledBackground, True)
-        # Only border-left - see the identical note on toolRail above.
-        rightContainer.setStyleSheet(
-            f"QWidget#rightContainer {{ background: {self.theme.clay300}; border-left: 2px solid {OUTLINE_COLOR}; }}"
+        self._viewModeTabs = ViewModeTabs(
+            modes=("Canvas", "Layer", "Mesh"), active="Canvas", onChange=self._setViewMode, theme=self.theme,
+            parent=centerWidget,
         )
+        # The documented requirement for an ordinary widget to reliably
+        # stay visually on top of a QOpenGLWidget sibling (see the class
+        # docstring) - raise_() alone isn't enough on every platform.
+        self._viewModeTabs.setAttribute(Qt.WA_AlwaysStackOnTop, True)
+        self._viewModeTabs.raise_()
+
+        splitter.addWidget(self._column(self._tabBar, self._optionsBar, centerWidget))
+
+        rightContainer = Panel(self.theme.clay400, theme=self.theme)
         rightLayout = QVBoxLayout(rightContainer)
         rightLayout.setContentsMargins(0, 0, 0, 0)
-        rightLayout.setSpacing(0)
-        self._paletteRail = PaletteRail(theme=self.theme)
-        self._meshSettingsPanel = MeshSettingsPanel(theme=self.theme)
-        # PaletteRail alone gets the stretch: it has its own internal
-        # scroll area for the row list (see PaletteRail.__init__), so it's
-        # the one that should absorb/yield extra vertical space, while
-        # MeshSettingsPanel always stays fully visible at its natural size
-        # instead of being pushed off the bottom as colors are added.
-        rightLayout.addWidget(self._paletteRail, 1)
-        rightLayout.addWidget(self._meshSettingsPanel)
-        splitter.addWidget(rightContainer)
+        self._paletteRail = PaletteRail(theme=self.theme, toolController=appController.toolController)
+        rightLayout.addWidget(self._paletteRail)
+        splitter.addWidget(self._column(self._columnHeader(), rightContainer))
+
+        # Built up front (hidden) so it follows the active project like
+        # everything else and is current whenever Mesh > Mesh Settings opens it.
+        self._meshSettingsWindow = MeshSettingsWindow(theme=self.theme, parent=self)
+        self._meshSettingsPlaced = False
 
         splitter.setStretchFactor(0, 1)
         splitter.setStretchFactor(1, 0)
-        # 250 (not the mockup's original 216) - see MeshSettingsPanel.
-        # CARD_CONTENT_WIDTH's own note on why that had to grow.
-        splitter.setSizes([1000, 250])
+        # The palette column starts as narrow as it goes (five swatches
+        # across, as drawn); widening it fits more per row.
+        splitter.setSizes([1000, 0])
 
         body.addWidget(splitter, 1)
         rootLayout.addLayout(body, 1)
@@ -170,26 +163,93 @@ class AppWindow(QMainWindow):
 
         self._onActiveProjectChanged(None)
 
-    # -- slotting in the 2D/3D views once they exist ----------------------
+    def _column(self, *widgets):
+        """`widgets` stacked with no gaps, the last one taking the slack."""
+        column = QWidget()
+        layout = QVBoxLayout(column)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        for widget in widgets:
+            layout.addWidget(widget)
+        layout.setStretchFactor(widgets[-1], 1)
+        return column
+
+    def _columnHeader(self, *lines):
+        """The plain block level with the document tabs, over each side
+        column (the drawn UI has a decoration there, undecided for now)."""
+        header = Panel(self.theme.clay700, ("top", "bottom", *lines), theme=self.theme)
+        header.setFixedHeight(TabBar.HEIGHT)
+        return header
+
+    # -- slotting in the Canvas/Layer/Mesh views once they exist ----------
+
+    def _installPage(self, placeholder, widget):
+        """Swaps `widget` in for `placeholder` as a page of _centerStack,
+        preserving whichever one is current - see the class docstring for
+        why this (not adding `widget` into a wrapper QWidget) matters:
+        it's what keeps every page a direct child of centerWidget, a true
+        sibling of _viewModeTabs."""
+        index = self._centerStack.indexOf(placeholder)
+        wasCurrent = self._centerStack.currentWidget() is placeholder
+        self._centerStack.insertWidget(index, widget)
+        self._centerStack.removeWidget(placeholder)
+        placeholder.deleteLater()
+        if wasCurrent:
+            self._centerStack.setCurrentWidget(widget)
+        # Defensive re-raise: installing a page can, on some platforms,
+        # disturb the sibling stacking order WA_AlwaysStackOnTop depends
+        # on (see the class docstring) - cheap enough to just always redo.
+        self._viewModeTabs.raise_()
 
     def setCanvasArea(self, widget):
-        self._canvasSlotLayout.addWidget(widget)
+        self._installPage(self._canvasSlot, widget)
+        self._canvasSlot = widget
         self.canvasArea = widget
         if hasattr(widget, "zoomChanged"):
             widget.zoomChanged.connect(self._onZoomChanged)
         if hasattr(widget, "resetView"):
-            self._menuBar.viewMenu().addAction("Zoom to Fit", widget.resetView)
+            self._menuBar.viewMenu().addAction("Zoom to Fit", self._resetCanvasViews)
         if self._appController.activeController is not None and hasattr(widget, "bindProject"):
             widget.bindProject(self._appController.activeController)
 
     def _onZoomChanged(self, percent):
         self._statusBar.refresh(self._appController.activeController, zoomPercent=percent)
 
+    def setLayerCanvasArea(self, widget):
+        self._installPage(self._layerCanvasSlot, widget)
+        self._layerCanvasSlot = widget
+        self.layerCanvasArea = widget
+        artist = getattr(widget, "artist", None)
+        if artist is not None and hasattr(artist, "setShowLabels"):
+            action = self._menuBar.viewMenu().addAction("Show Layer Numbers")
+            action.setCheckable(True)
+            action.setChecked(artist.showLabels)
+            action.toggled.connect(artist.setShowLabels)
+        if self._appController.activeController is not None and hasattr(widget, "bindProject"):
+            widget.bindProject(self._appController.activeController)
+
+    def _resetCanvasViews(self):
+        # One "Zoom to Fit" action resets both the Canvas and Layer pages
+        # together (see setCanvasArea) rather than needing a second action
+        # for whichever of the two isn't currently on screen.
+        for widget in (self.canvasArea, self.layerCanvasArea):
+            if widget is not None and hasattr(widget, "resetView"):
+                widget.resetView()
+
     def setMeshElement(self, widget):
-        self._meshSlotLayout.addWidget(widget)
+        self._installPage(self._meshSlot, widget)
+        self._meshSlot = widget
         self.meshElement = widget
         if self._appController.activeController is not None and hasattr(widget, "bindProject"):
             widget.bindProject(self._appController.activeController)
+
+    _VIEW_MODE_INDEX = {"Canvas": 0, "Layer": 1, "Mesh": 2}
+
+    def _setViewMode(self, mode):
+        self._centerStack.setCurrentIndex(self._VIEW_MODE_INDEX[mode])
+        # See _installPage - switching pages can disturb stacking order
+        # the same way installing one can.
+        self._viewModeTabs.raise_()
 
     def setExportHandler(self, handler):
         """`handler` is called with no arguments when File > Export is
@@ -200,6 +260,35 @@ class AppWindow(QMainWindow):
     def _onExportRequested(self):
         if self._exportHandler is not None:
             self._exportHandler()
+
+    def _onMeshSettingsRequested(self):
+        window = self._meshSettingsWindow
+        if not window.isVisible():
+            # First to the right edge of the work area, then wherever the
+            # user last dragged it.
+            if not self._meshSettingsPlaced:
+                window.adjustSize()
+                corner = self.mapToGlobal(self.rect().topRight())
+                window.move(corner.x() - window.width() - 160, corner.y() + 120)
+                self._meshSettingsPlaced = True
+        window.show()
+        window.raise_()
+        window.activateWindow()
+
+    def _onSettingsRequested(self):
+        # Built lazily and kept around (not re-created per click, not
+        # exec()'d modally) so it behaves like a normal single settings
+        # window - closing and reopening it doesn't lose its place, and
+        # every edit inside it already commits immediately through
+        # KeymapController (see SettingsWindow), so there's no state here
+        # that closing would need to discard anyway.
+        if self._settingsWindow is None:
+            self._settingsWindow = SettingsWindow(
+                self._appController.keymapController, theme=self.theme, parent=self,
+            )
+        self._settingsWindow.show()
+        self._settingsWindow.raise_()
+        self._settingsWindow.activateWindow()
 
     # -- tab strip -----------------------------------------------------
 
@@ -212,7 +301,20 @@ class AppWindow(QMainWindow):
         self._appController.setActiveProject(index)
 
     def _closeTab(self, index):
+        if not (0 <= index < len(self._appController.projectControllers)):
+            return
+        controller = self._appController.projectControllers[index]
+        if not self._confirmDiscardingChanges(controller):
+            return
         self._appController.closeProject(index)
+
+    def _closeActiveTabFromMenu(self):
+        """File > Close Tab - see MenuBar.closeActiveTabRequested's own
+        docstring for why this, not AppController.closeProject directly,
+        is what that action is wired to."""
+        controller = self._appController.activeController
+        if controller is not None:
+            self._closeTab(self._appController.projectControllers.index(controller))
 
     def _rebuildTabs(self):
         activeController = self._appController.activeController
@@ -222,6 +324,54 @@ class AppWindow(QMainWindow):
         ]
         self._tabBar.setTabs(entries)
 
+    # -- unsaved-changes confirmation -------------------------------------
+
+    def _confirmDiscardingChanges(self, controller):
+        """Asks before losing `controller`'s unsaved changes - used
+        everywhere a project can be closed (a single tab, via either the
+        tab strip's own close button or File > Close Tab, and the whole
+        window - see closeEvent below). Returns True if it's fine to
+        proceed (nothing was dirty, the user chose Discard, or a chosen
+        Save actually went through) - False if the user cancelled or a
+        prompted Save As was itself cancelled, meaning the caller must
+        abort whatever it was about to do rather than lose anything."""
+        if not controller.isDirty:
+            return True
+
+        choice = MessageWindow.ask(
+            self, "Unsaved Changes",
+            f'"{controller.project.name}" has unsaved changes. Save them before closing?',
+            choices=("Save", "Discard", "Cancel"), theme=self.theme,
+        )
+        if choice == "Discard":
+            return True
+        if choice == "Save":
+            return self._saveController(controller)
+        return False  # Cancel, or the window closed
+
+    def _saveController(self, controller):
+        """Save (prompting for a destination via Save As if `controller`'s
+        project has never been saved) - the same two-path logic
+        MenuBar._save/_saveAs implement for the *active* project, but
+        usable for any controller, since the project a close-confirmation
+        prompt is about isn't necessarily the one currently on screen
+        (closing a background tab, or every open tab on window close).
+        Returns whether the save actually happened."""
+        filePath = controller.project.filePath
+        if filePath is None:
+            filePath, _ = QFileDialog.getSaveFileName(self, "Save Project", "", "Plate-A-Pixel Files (*.pap)")
+            if not filePath:
+                return False
+        controller.save(filePath)
+        return True
+
+    def closeEvent(self, event):
+        for controller in self._appController.projectControllers:
+            if not self._confirmDiscardingChanges(controller):
+                event.ignore()
+                return
+        event.accept()
+
     # -- AppController signals ------------------------------------------
 
     def _onProjectOpened(self, controller):
@@ -230,6 +380,15 @@ class AppWindow(QMainWindow):
         controller.paletteChanged.connect(handler)
         controller.viewSettingsChanged.connect(handler)
         controller.meshReady.connect(handler)
+        # Edits that only announce meshInvalidated (the paint tools'
+        # strokes) would otherwise show no dirty marker until the mesh
+        # finished recomputing.
+        controller.meshInvalidated.connect(handler)
+        # A full rebuild (not just the dirty-only refresh _onProjectEdited
+        # gives every other edit signal above) - a save can change the
+        # tab's actual label text (Project.save renames the project to
+        # match wherever it was saved), which setDirty alone can't reflect.
+        controller.nameChanged.connect(self._rebuildTabs)
         self._rebuildTabs()
         # A brand-new ProjectController's mesh is never computed until
         # something edits through editing(affectsMesh=True) - without this,
@@ -241,11 +400,12 @@ class AppWindow(QMainWindow):
 
     def _onActiveProjectChanged(self, controller):
         self._rebuildTabs()
-        self._toolRail.bindProject(controller)
         self._paletteRail.bindProject(controller)
-        self._meshSettingsPanel.bindProject(controller)
+        self._meshSettingsWindow.bindProject(controller)
         if self.canvasArea is not None and hasattr(self.canvasArea, "bindProject"):
             self.canvasArea.bindProject(controller)
+        if self.layerCanvasArea is not None and hasattr(self.layerCanvasArea, "bindProject"):
+            self.layerCanvasArea.bindProject(controller)
         if self.meshElement is not None and hasattr(self.meshElement, "bindProject"):
             self.meshElement.bindProject(controller)
         self._statusBar.refresh(controller, zoomPercent=self._currentZoomPercent())

@@ -118,8 +118,8 @@ class ProjectController(QObject):
     calls and announcing the result as a Qt signal. Nothing here touches
     a QWidget.
 
-    Undo is a plain stack of whole-state snapshots (layers, selection,
-    palette, view settings) rather than a command pattern - there isn't
+    Undo is a plain stack of whole-state snapshots (layers, color map,
+    selection, palette, view settings) rather than a command pattern - there isn't
     enough data in a Project to justify one. Every mutating method pushes
     one snapshot via pushUndo() (usually through editing() below);
     undo()/redo() pop a snapshot and restore it wholesale, re-emitting
@@ -154,6 +154,7 @@ class ProjectController(QObject):
     viewSettingsChanged = Signal()
     meshInvalidated = Signal()
     meshReady = Signal(object)  # Mesh
+    nameChanged = Signal()
 
     # How long rebuildMesh() waits for edits to stop arriving before it
     # actually starts a worker - see the class docstring. Tests that want
@@ -207,6 +208,7 @@ class ProjectController(QObject):
         canvas = self.project.canvas
         return (
             canvas.layers.copy(),
+            canvas.map.copy(),
             canvas.selection.copy(),
             deepcopy(canvas.palette),
             replace(self.project.viewSettings),
@@ -214,7 +216,7 @@ class ProjectController(QObject):
 
     def _restore(self, snapshot):
         canvas = self.project.canvas
-        canvas.layers, canvas.selection, canvas.palette, self.project.viewSettings = snapshot
+        canvas.layers, canvas.map, canvas.selection, canvas.palette, self.project.viewSettings = snapshot
         self._dirty = True
         self.rebuildMesh()
         self.selectionChanged.emit()
@@ -231,11 +233,12 @@ class ProjectController(QObject):
 
     @contextmanager
     def editing(self, affectsMesh=False, signal=None):
-        """Wrap one undoable edit: pushUndo() on entry, then either
-        rebuildMesh() (if affectsMesh) or the given signal's .emit() on
-        exit. Exactly one of affectsMesh/signal applies - there's no
-        implicit default signal, since different canvasController methods
-        announce themselves differently (selectionChanged, paletteChanged,
+        """Wrap one undoable edit: pushUndo() on entry, then on exit
+        rebuildMesh() if affectsMesh and the given signal's .emit() if one
+        is given - at least one of the two, and both when an edit needs
+        both (the palette editor's Apply). There's no implicit default
+        signal, since different canvasController methods announce
+        themselves differently (selectionChanged, paletteChanged,
         viewSettingsChanged). Used by canvasController's methods, and by
         the FunctionalTool subclasses, so each is a single `with` block
         instead of repeating pushUndo()/emit-or-rebuild by hand."""
@@ -244,7 +247,7 @@ class ProjectController(QObject):
         yield
         if affectsMesh:
             self.rebuildMesh()
-        else:
+        if signal is not None:
             signal.emit()
 
     def _pushUndoNow(self):
@@ -268,12 +271,30 @@ class ProjectController(QObject):
 
     def save(self, filePath=None):
         """Writes the project to disk, defaulting to the path it was last
-        loaded from or saved to ("Save"); pass filePath for "Save As"."""
+        loaded from or saved to ("Save"); pass filePath for "Save As".
+
+        Unlike an OBJ export (see objExport.unnamedColorIndices/
+        duplicateColorNames, still enforced by ExportDialog), a *.pap
+        save doesn't require every palette entry to already have a name -
+        canvasController.autoNameUnnamedColors() fills in anything still
+        blank right before writing (a real, undoable edit - see its own
+        docstring), so the file always saves a fully-named palette
+        without making the user do that by hand first.
+
+        Project.save also renames the project to match filePath - always
+        emitting nameChanged here rather than only when the name actually
+        changed keeps this simple (a view re-deriving its own display
+        from the current name, like AppWindow._rebuildTabs, doesn't care
+        whether it's redundant) and correct in both directions: a "Save
+        As" to a new name needs it, and a plain "Save" reusing the same
+        path is a no-op rename that just re-confirms nothing changed."""
         filePath = filePath or self.project.filePath
         if filePath is None:
             raise ValueError("This project has never been saved - a filePath is required.")
+        self.canvasController.autoNameUnnamedColors()
         self.project.save(filePath)
         self._dirty = False
+        self.nameChanged.emit()
 
     def rebuildMesh(self):
         """Recompute the mesh from the project's current state - called by

@@ -110,10 +110,21 @@ class Project:
 
     def save(self, filePath):
         """Writes this project to a single *.pap file: a zip bundle of the
-        canvas's (already scale-reduced) image, its height grid, and a
-        JSON sidecar with the palette (colors, names) and view settings.
+        canvas's (already scale-reduced) picture, its color map and
+        height grid, and a JSON sidecar with the palette (colors, names) and view settings.
         That's everything Canvas needs to reconstruct the same canvas -
-        and everything Mesh needs to rebuild the same mesh - on load."""
+        and everything Mesh needs to rebuild the same mesh - on load.
+
+        Also renames the project to match `filePath` (the same
+        filename-minus-extension convention fromImagePath uses for a
+        fresh import), the same way a "Save As" to a new name is expected
+        to rename the document everywhere it's shown (the project tab, in
+        particular - see AppWindow._rebuildTabs) - not just at the new
+        location on disk. A plain "Save" that reuses the same filePath as
+        before is a no-op rename, so this doesn't need to special-case
+        "Save" vs. "Save As"."""
+        self.name = os.path.splitext(os.path.basename(filePath))[0]
+
         metadata = {
             "formatVersion": FORMAT_VERSION,
             "name": self.name,
@@ -124,8 +135,17 @@ class Project:
 
         with zipfile.ZipFile(filePath, "w", zipfile.ZIP_DEFLATED) as zf:
             imageBuffer = io.BytesIO()
-            Image.fromarray(self.canvas.image.astype(np.uint8)).save(imageBuffer, format="PNG")
+            # renderImage(), not canvas.image: that's only the import-time
+            # array and goes stale as soon as a pixel is painted or a
+            # palette entry recolored. image.png is kept (it's the
+            # human-inspectable picture, and what an older build reads),
+            # while map.npy below is what load() actually trusts.
+            Image.fromarray(self.canvas.renderImage()).save(imageBuffer, format="PNG")
             zf.writestr("image.png", imageBuffer.getvalue())
+
+            mapBuffer = io.BytesIO()
+            np.save(mapBuffer, self.canvas.map)
+            zf.writestr("map.npy", mapBuffer.getvalue())
 
             layersBuffer = io.BytesIO()
             np.save(layersBuffer, self.canvas.layers)
@@ -153,8 +173,13 @@ class Project:
 
             image = np.array(Image.open(io.BytesIO(zf.read("image.png"))).convert("RGB"))
             layers = np.load(io.BytesIO(zf.read("layers.npy")))
+            # Absent in files saved before the color tools existed - those
+            # fall back to matching image.png's pixels against the palette
+            # (FORMAT_VERSION stays 1: the file only gained an optional
+            # member, nothing an older reader needs to branch on).
+            colorMap = np.load(io.BytesIO(zf.read("map.npy"))) if "map.npy" in zf.namelist() else None
 
         palette = Palette.from_dict(metadata["palette"])
-        canvas = Canvas(image, scale=metadata["scale"], palette=palette, layers=layers)
+        canvas = Canvas(image, scale=metadata["scale"], palette=palette, layers=layers, colorMap=colorMap)
         viewSettings = ViewSettings.from_dict(metadata["viewSettings"])
         return Project(canvas, viewSettings=viewSettings, name=metadata.get("name", "Untitled"), filePath=filePath)

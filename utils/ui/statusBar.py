@@ -33,7 +33,7 @@ class StatusBar(QWidget):
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setStyleSheet(f"background: {theme.clay950}; color: {theme.clay200};")
         for label in (self._leftLabel, self._rightLabel):
-            label.setStyleSheet(f"font-family: '{theme.monoFontFamily}'; font-size: 9.5px; color: {theme.clay200};")
+            label.setStyleSheet(f"color: {theme.clay200};")
 
     def refresh(self, projectController, zoomPercent=100):
         if projectController is None:
@@ -45,5 +45,5 @@ class StatusBar(QWidget):
         rows, cols = canvas.map.shape
         selected = int(canvas.selection.sum())
         name = projectController.project.name
-        self._leftLabel.setText(f"{selected} px selected · {name}")
-        self._rightLabel.setText(f"canvas {cols}×{rows} · zoom {zoomPercent:.0f}%")
+        self._leftLabel.setText(f"{selected} px selected | {name}")
+        self._rightLabel.setText(f"canvas {cols}x{rows} | zoom {zoomPercent:.0f}%")
