@@ -22,7 +22,7 @@ def appController(tmp_path):
 
 @pytest.fixture
 def rail(appController):
-    return ToolRail(appController, appController.toolController)
+    return ToolRail(appController.toolController)
 
 
 @pytest.fixture
@@ -149,14 +149,20 @@ def test_swap_button_swaps_primary_and_secondary(paletteRail, appController):
     assert (state.color, state.secondaryColor) == (0, 2)
 
 
-def test_layer_buttons_step_the_shared_layer(paletteRail, appController):
+def test_layer_buttons_step_the_drawing_layer_only(paletteRail, appController):
+    """+/- change the number the layer tools paint with, never the pixels."""
     state = appController.toolController.paintState
+    canvas = appController.activeController.project.canvas
+    canvas.selection[:] = True
+    layersBefore = canvas.layers.copy()
     start = state.layer
     QTest.mouseClick(paletteRail._layerUp, Qt.LeftButton)
     QTest.mouseClick(paletteRail._layerUp, Qt.LeftButton)
     QTest.mouseClick(paletteRail._layerDown, Qt.LeftButton)
     assert state.layer == start + 1
     assert paletteRail._layerLabel.text() == str(start + 1)
+    assert (canvas.layers == layersBefore).all()
+    assert not appController.activeController.canUndo
 
 
 def test_layer_number_follows_an_eyedropper_pick(paletteRail, appController):

@@ -82,7 +82,7 @@ class AppWindow(QMainWindow):
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(0)
 
-        self._toolRail = ToolRail(appController, appController.toolController, theme=self.theme)
+        self._toolRail = ToolRail(appController.toolController, theme=self.theme)
         leftColumn = self._column(self._columnHeader("right"), self._toolRail)
         leftColumn.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
         body.addWidget(leftColumn)
@@ -399,7 +399,6 @@ class AppWindow(QMainWindow):
 
     def _onActiveProjectChanged(self, controller):
         self._rebuildTabs()
-        self._toolRail.bindProject(controller)
         self._paletteRail.bindProject(controller)
         self._meshSettingsWindow.bindProject(controller)
         if self.canvasArea is not None and hasattr(self.canvasArea, "bindProject"):

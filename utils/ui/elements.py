@@ -502,18 +502,11 @@ class NumberField(BubbleLineEdit):
 
 
 class Stepper(QWidget):
-    """The "− value +" control used throughout the mockup's right rail
-    (base margin, cell width/height) and the tool rail (layer height).
-    Purely presentational - it doesn't own a numeric value itself, since
-    the layer-height stepper's "value" isn't something the view can own
-    (CanvasController.transformSelectionLayer only takes a relative delta;
-    the displayed number is derived from canvas.layers over the current
-    selection by whoever wires this up). Callers needing an owned value
-    (base margin, cell width/height) track it themselves and call
-    setText() after every change."""
+    """A "- value +" control (the export dialog's cell size). Purely
+    presentational: callers track the value themselves and call setText()
+    after every change."""
 
-    def __init__(self, text: str = "", onIncrement=None, onDecrement=None, theme: Theme = None,
-                 vertical: bool = False, **kwargs):
+    def __init__(self, text: str = "", onIncrement=None, onDecrement=None, theme: Theme = None, **kwargs):
         super().__init__(**kwargs)
         theme = theme or Theme()
 
@@ -524,29 +517,25 @@ class Stepper(QWidget):
         # label should shrink/wrap first.
         self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
 
-        layout = QVBoxLayout(self) if vertical else QHBoxLayout(self)
+        layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(4 if vertical else 6)
+        layout.setSpacing(6)
 
         self._minus = BubbleButton("-", padding="2px 0 0 2px", theme=theme)
         self._plus = BubbleButton("+", padding="2px 0 0 2px", theme=theme)
-        buttonSize = 40 if vertical else 20
         for button in (self._minus, self._plus):
-            button.setFixedSize(buttonSize, 20 if vertical else 20)
+            button.setFixedSize(20, 20)
 
         self._label = MonoText(text, theme=theme)
         # Wide enough for "0.12"/"100 mm"-shaped values.
-        self._label.setMinimumWidth(40 if vertical else 72)
+        self._label.setMinimumWidth(72)
 
         if onDecrement is not None:
             self._minus.clicked.connect(onDecrement)
         if onIncrement is not None:
             self._plus.clicked.connect(onIncrement)
 
-        # Vertical order matches the mockup's tool rail: + on top, value,
-        # then - below - not the horizontal -/value/+ reading order.
-        order = (self._plus, self._label, self._minus) if vertical else (self._minus, self._label, self._plus)
-        for widget in order:
+        for widget in (self._minus, self._label, self._plus):
             layout.addWidget(widget)
 
     def setText(self, text: str):

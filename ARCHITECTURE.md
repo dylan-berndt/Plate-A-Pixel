@@ -193,11 +193,10 @@ when to redraw. It never calls into `utils/data/` directly.
 an eyedropper for color and layer (a selection eyedropper has no
 meaning). The selection tools change `canvas.selection`; the color tools
 change `canvas.map`; the layer tools change `canvas.layers`. (This used
-to read "tools are selection-only"; the paint tools reverse that, and the
-layer-height stepper in `utils/ui/toolRail.py` is now the odd one out:
-it *raises/lowers the current selection* by a delta through
-`CanvasController.transformSelectionLayer`, while the layer tools draw an
-absolute layer number.)
+to read "tools are selection-only"; the paint tools reverse that.
+`CanvasController.transformSelectionLayer`, which raises/lowers the
+selection by a delta, has no control in the UI any more - the layer tools
+draw an absolute layer number instead.)
 
 | | brush | bucket | eyedropper |
 |---|---|---|---|
