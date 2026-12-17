@@ -1,11 +1,12 @@
 import pytest
 from PIL import Image
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QPoint
+from PySide6.QtGui import QColor
 from PySide6.QtTest import QTest
 
 from utils.controllers.appController import AppController
 from utils.ui.elements import ToolTileButton, TextButton
-from utils.ui.sprites import sprite, SPRITES_DIR
+from utils.ui.sprites import sprite, SPRITES_DIR, STANDARD_SCALE
 from utils.ui.toolOptionsBar import ToolOptionsBar
 from utils.ui.toolRail import ToolRail, TOOL_GROUPS
 from .fixtures import make_pixel_art
@@ -95,7 +96,7 @@ def test_options_bar_shows_only_the_tools_own_options(optionsBar, appController)
 
 from PySide6.QtWidgets import QWidget
 from utils.ui.elements import SectionLabel
-from utils.ui.paletteRail import PaletteRail, SwatchGrid
+from utils.ui.paletteRail import PaletteRail, SwatchGrid, ColorPlane
 
 
 @pytest.fixture
@@ -187,6 +188,36 @@ def test_edit_window_renames_the_primary_color(paletteRail, appController):
         controller.canvasController.renameColor(0, "Rust")
         appController.toolController.paintState.setColor(0)
         assert window._nameEdit.text() == "Rust"
+    finally:
+        window.close()
+
+
+def test_edit_window_recolors_the_primary_color_in_one_step(paletteRail, appController):
+    controller = appController.activeController
+    appController.toolController.paintState.setColor(1)
+    paletteRail._openEditor()
+    window = paletteRail._editWindow
+    try:
+        undoDepth = len(controller._undoStack)
+        red, green, blue = window._channels
+        red._commit(200)
+        green._commit(300)  # clamped to 255
+        window._hexEdit.setText("not a color")
+        window._hexEdit.editingFinished.emit()
+        assert window._hexEdit.text() == window._color.name()  # put back
+        window._debouncer.flush()
+        r, g, b = (int(c) for c in controller.project.canvas.palette[1].color)
+        assert (r, g) == (200, 255)
+        assert blue.value() == b
+        assert len(controller._undoStack) == undoDepth + 1
+
+        # The top-right of the plane is the current hue at full saturation and value.
+        plane = window._plane
+        corner = QPoint(ColorPlane.SIZE * STANDARD_SCALE - 1, 0)
+        QTest.mouseClick(plane, Qt.LeftButton, pos=corner)
+        window._debouncer.flush()
+        picked = QColor(*(int(c) for c in controller.project.canvas.palette[1].color))
+        assert picked.saturationF() == pytest.approx(1, abs=0.01) and picked.valueF() == pytest.approx(1, abs=0.01)
     finally:
         window.close()
 

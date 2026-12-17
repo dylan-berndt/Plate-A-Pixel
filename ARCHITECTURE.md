@@ -512,7 +512,7 @@ concern, not domain state).
   - `MessageWindow.ask(parent, title, text, choices)` — the drawn message
     box: returns the clicked choice's label, or None if closed. Used for
     unsaved changes, keybind conflicts and export results; only the file
-    and color pickers are still native.
+    pickers are still native.
   - `WindowControls` — the drawn minimize/maximize/close buttons, acting
     on whichever window they sit in. The main window is frameless: its
     `MenuBar` carries all three and is the drag handle (`WindowDragger`,
@@ -532,7 +532,8 @@ concern, not domain state).
   active tool's own options plus Undo/Redo (`ToolOptionsBar`), the
   palette column (`PaletteRail`: swatch grid - left click primary, right
   click secondary - Edit... for the primary color in an `EditColorWindow`
-  popup, the primary/secondary swatches with swap, and the layer number
+  popup (a draft: name, a `ColorPlane` saturation/value square with a hue
+  strip, R/G/B and hex, applied live through a `Debouncer`), the primary/secondary swatches with swap, and the layer number
   the layer tools draw with, all through the shared `PaintState`), the
   Mesh Settings popup (`MeshSettingsWindow`, opened from Mesh > Mesh
   Settings...: Solid, base margin, cell size, structural geometry), the

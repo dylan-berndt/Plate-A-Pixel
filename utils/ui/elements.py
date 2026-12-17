@@ -536,17 +536,18 @@ class NumberField(BubbleLineEdit):
     mouse-wheel notch, which steps the value by `step`. Values are rounded
     to `decimals` places and shown without trailing zeros."""
 
-    def __init__(self, onChange=None, step: float = 1, minimum: float = 0, decimals: int = 0,
+    def __init__(self, onChange=None, step: float = 1, minimum: float = 0, maximum: float = 1e6, decimals: int = 0,
                  width: int = 20 * STANDARD_SCALE, theme: Theme = None, **kwargs):
         super().__init__("", theme=theme, **kwargs)
         self._onChange = onChange
         self._step = step
         self._minimum = minimum
+        self._maximum = maximum
         self._decimals = decimals
         self._value = minimum
         self.setAlignment(Qt.AlignCenter)
         self.setFixedSize(width, BubbleButton.HEIGHT)
-        validator = QDoubleValidator(minimum, 1e6, decimals, self)
+        validator = QDoubleValidator(minimum, maximum, decimals, self)
         validator.setNotation(QDoubleValidator.StandardNotation)
         self.setValidator(validator)
         self.editingFinished.connect(self._commitText)
@@ -560,7 +561,7 @@ class NumberField(BubbleLineEdit):
         self.setText(f"{value:g}")
 
     def _commit(self, value):
-        value = max(self._minimum, round(value, self._decimals) if self._decimals else round(value))
+        value = min(self._maximum, max(self._minimum, round(value, self._decimals) if self._decimals else round(value)))
         changed = value != self._value
         self.setValue(value)
         if changed and self._onChange is not None:
@@ -602,6 +603,10 @@ class Debouncer(QObject):
             timer.timeout.connect(lambda k=key: self._fire(k))
             self._timers[key] = timer
         timer.start()
+
+    def pending(self):
+        """Whether any call is still waiting."""
+        return bool(self._pending)
 
     def _fire(self, key):
         fn = self._pending.pop(key, None)
