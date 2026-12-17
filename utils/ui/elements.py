@@ -2,7 +2,7 @@ from PySide6.QtWidgets import (
     QLabel, QLineEdit, QSlider, QPushButton, QComboBox, QDialog, QWidget,
     QHBoxLayout, QVBoxLayout, QButtonGroup, QKeySequenceEdit,
 )
-from PySide6.QtCore import Qt, QEvent, QObject, QTimer
+from PySide6.QtCore import Qt, QEvent, QObject, QTimer, QRect
 from PySide6.QtGui import QPainter, QColor, QDoubleValidator, QKeySequence
 from .base import *
 from .nineSlice import paintBubble, BUBBLE_BORDER
@@ -110,21 +110,71 @@ class MonoText(Text):
         self.setStyleSheet("background: transparent;")
 
 
-class TextInput(QLineEdit):
-    def __init__(self, placeholder="", **kwargs):
-        super().__init__(**kwargs)
-        self.setPlaceholderText(placeholder)
-
-
 class Slider(QSlider):
+    """A horizontal slider in the bubble art: a cream bubble track, blue up
+    to the handle, under a cream bubble handle the height of a button.
+    Click or drag anywhere along it to set the value; the wheel and arrow
+    keys still step it as a QSlider does."""
+
+    WIDTH = 48 * STANDARD_SCALE
+    TRACK = 7 * STANDARD_SCALE
+    HANDLE = 7 * STANDARD_SCALE
+
     def __init__(self, values: tuple, handleValue, defaultValue=None, **kwargs):
         super().__init__(Qt.Horizontal, **kwargs)
         self.setMinimum(values[0])
         self.setMaximum(values[1])
         self.setValue(values[0] if defaultValue is None else defaultValue)
+        self.setFixedSize(self.WIDTH, BubbleButton.HEIGHT)
+        self.setCursor(Qt.PointingHandCursor)
 
         self.handleValue = handleValue
         self.valueChanged.connect(self.handleValue)
+
+    def _fraction(self):
+        return (self.value() - self.minimum()) / max(1, self.maximum() - self.minimum())
+
+    def handleX(self):
+        """The handle's left edge, on the art-pixel grid."""
+        span = (self.width() - self.HANDLE) // STANDARD_SCALE
+        return round(self._fraction() * span) * STANDARD_SCALE
+
+    def valueAt(self, x):
+        """The value that puts the handle's middle nearest to `x`."""
+        fraction = (x - self.HANDLE / 2) / max(1, self.width() - self.HANDLE)
+        fraction = min(1.0, max(0.0, fraction))
+        return self.minimum() + round(fraction * (self.maximum() - self.minimum()))
+
+    # QSlider's own mouse handling places the handle where the native
+    # style would draw it, not where paintEvent below does.
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self.setSliderDown(True)
+            self.setValue(self.valueAt(event.position().x()))
+        event.accept()
+
+    def mouseMoveEvent(self, event):
+        if self.isSliderDown():
+            self.setValue(self.valueAt(event.position().x()))
+        event.accept()
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.LeftButton and self.isSliderDown():
+            self.setSliderDown(False)
+        event.accept()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setOpacity(1 if self.isEnabled() else 0.5)
+        x = self.handleX()
+        top = (self.height() - self.TRACK) // 2
+        paintBubble(painter, QRect(0, top, self.width(), self.TRACK))
+        # The blue part is its own bubble, ending under the handle so its
+        # round right end never shows (paintBubble sets its own clip, so
+        # clipping the full track here wouldn't hold).
+        paintBubble(painter, QRect(0, top, x + self.HANDLE, self.TRACK), selected=True)
+        paintBubble(painter, QRect(x, 0, self.HANDLE, self.height()))
+        painter.end()
 
 
 class Dropdown(QComboBox):
@@ -864,21 +914,10 @@ def buildOptionWidget(option, currentValue, onChange, theme: Theme = None):
         bounds = (option.options.get("Minimum", 0), option.options.get("Maximum", 100))
         slider = Slider(bounds, onChange, defaultValue=currentValue)
 
-        valueField = TextInput()
-        valueField.setFixedWidth(36)
-        valueField.setText(str(currentValue))
-        valueField.setStyleSheet("padding: 1px 4px;")
-
-        slider.valueChanged.connect(lambda v: valueField.setText(str(v)))
-
-        def _onFieldEdited():
-            text = valueField.text().strip()
-            if not text.lstrip("-").isdigit():
-                valueField.setText(str(slider.value()))
-                return
-            slider.setValue(min(bounds[1], max(bounds[0], int(text))))
-
-        valueField.editingFinished.connect(_onFieldEdited)
+        valueField = NumberField(onChange=lambda value: slider.setValue(int(value)),
+                                 minimum=bounds[0], maximum=bounds[1], theme=theme)
+        valueField.setValue(slider.value())
+        slider.valueChanged.connect(valueField.setValue)
 
         return labelled(option.name, slider, valueField, theme=theme)
 

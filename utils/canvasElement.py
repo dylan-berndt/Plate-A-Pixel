@@ -3,10 +3,13 @@ import math
 import numpy as np
 from PySide6.QtWidgets import QWidget, QVBoxLayout
 from PySide6.QtGui import QPainter, QImage, QColor, QPen, QPainterPath
-from PySide6.QtCore import Qt, QRectF, QPointF, QTimer, Signal
+from PySide6.QtCore import Qt, QRect, QRectF, QPointF, QTimer, Signal
 
 from .ui import *
 from .ui.fonts import NATIVE_FONT_SIZE
+from .ui.elements import BubbleButton
+from .ui.nineSlice import paintBubble, BUBBLE_BORDER
+from .ui.sprites import STANDARD_SCALE
 from .data import *
 
 MIN_ZOOM = 0.1
@@ -293,23 +296,16 @@ class CanvasArtist(QWidget):
         pass
 
     def _paintEmptyState(self, painter: QPainter):
-        theme = self._theme
+        """The hint, in a bubble like a button's, on the art-pixel grid."""
         text = "Open an image to get started"
-
-        metrics = painter.fontMetrics()
-        textRect = metrics.boundingRect(text)
-        paddingX, paddingY = 24, 16
-        boxWidth = textRect.width() + paddingX * 2
-        boxHeight = textRect.height() + paddingY * 2
-        box = QRectF(
-            (self.width() - boxWidth) / 2, (self.height() - boxHeight) / 2, boxWidth, boxHeight,
+        s = STANDARD_SCALE
+        width = painter.fontMetrics().horizontalAdvance(text) + 2 * (BUBBLE_BORDER + 8 * s)
+        height = BubbleButton.HEIGHT
+        box = QRect(
+            (self.width() - width) // 2 // s * s, (self.height() - height) // 2 // s * s, width, height,
         )
-
-        painter.setPen(QPen(QColor(theme.ink), 1.5))
-        painter.setBrush(QColor(theme.paper))
-        painter.drawRoundedRect(box, 8, 8)
-
-        painter.setPen(QColor(theme.clay500))
+        paintBubble(painter, box)
+        painter.setPen(QColor(self._theme.ink))
         painter.drawText(box, Qt.AlignCenter, text)
 
     def _paintChecker(self, painter: QPainter):

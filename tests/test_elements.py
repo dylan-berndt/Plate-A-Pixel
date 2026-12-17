@@ -99,3 +99,46 @@ def test_view_mode_tabs_stay_in_the_parents_top_right_corner():
     parent.resize(700, 300)
     assert tabs.geometry().right() == parent.width() - 1
     assert tabs.y() == 0
+
+
+# -- slider and the slider option row ------------------------------------------
+
+def test_slider_ends_map_to_its_minimum_and_maximum():
+    from utils.ui.elements import Slider
+    slider = Slider((1, 35), lambda v: None, defaultValue=10)
+    assert slider.valueAt(0) == 1
+    assert slider.valueAt(slider.width()) == 35
+    slider.setValue(1)
+    assert slider.handleX() == 0
+    slider.setValue(35)
+    assert slider.handleX() == slider.width() - Slider.HANDLE
+    slider.grab()
+
+
+def test_slider_click_sets_the_value_under_the_pointer():
+    from PySide6.QtCore import Qt, QPointF
+    from PySide6.QtTest import QTest
+    from utils.ui.elements import Slider
+    seen = []
+    slider = Slider((1, 35), seen.append, defaultValue=1)
+    QTest.mouseClick(slider, Qt.LeftButton, Qt.NoModifier, QPointF(slider.width() - 1, 5).toPoint())
+    assert slider.value() == 35
+    assert seen[-1] == 35
+
+
+def test_slider_option_keeps_its_number_field_in_step():
+    from utils.tools.tool import Options
+    from utils.ui.elements import Slider, NumberField, buildOptionWidget
+    chosen = []
+    widget = buildOptionWidget(Options("Brush Size", "slider", {"Minimum": 1, "Maximum": 35}), 4, chosen.append)
+    slider = widget.findChild(Slider)
+    field = widget.findChild(NumberField)
+    assert field.text() == "4"
+
+    slider.setValue(9)
+    assert field.text() == "9"
+
+    field.setText("50")  # past the maximum
+    field.editingFinished.emit()
+    assert slider.value() == 35 and field.text() == "35"
+    assert chosen[-1] == 35
