@@ -15,6 +15,7 @@ from .statusBar import StatusBar
 from .settingsWindow import SettingsWindow
 from .elements import Panel, TabBar, ViewModeTabs, MessageWindow
 from .frameless import EdgeResizer
+from .focus import installClickAwayCommit
 
 
 class AppWindow(QMainWindow):
@@ -62,6 +63,7 @@ class AppWindow(QMainWindow):
         # Held, so the Python side of its event filter outlives __init__.
         self._edgeResizer = EdgeResizer(self)
         applyAppStyle(self.theme)
+        installClickAwayCommit()
         self.setStyleSheet(self.theme.stylesheet())
 
         self._menuBar = MenuBar(appController, theme=self.theme)
