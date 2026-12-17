@@ -221,7 +221,8 @@ class PaletteEditorWindow(PopupWindow):
         self._hexEdit = BubbleLineEdit(theme=theme)
         self._hexEdit.setFixedSize(48 * S, BubbleButton.HEIGHT)
         self._hexEdit.editingFinished.connect(self._setHex)
-        rightLayout.addWidget(labelled("Hex", self._hexEdit, theme=theme), 0, Qt.AlignLeft)
+        # Alone on its row, so at the right edge - under the B field.
+        rightLayout.addWidget(labelled("Hex", self._hexEdit, theme=theme, alignRight=True))
 
         left = QVBoxLayout()
         left.setSpacing(2 * S)
