@@ -315,9 +315,10 @@ save/dirty tracking - not a second command surface competing with
 - **`rebuildMesh()`** — kick off a mesh recompute (see below). Public for
   the same reason.
 - **`editing(affectsMesh=False, signal=None)`** — a context manager
-  combining both: `pushUndo()` on entry, then either `rebuildMesh()` (if
-  `affectsMesh`) or the given signal's `.emit()` on exit. Exactly one of
-  `affectsMesh`/`signal` applies - there's no implicit default signal,
+  combining both: `pushUndo()` on entry, then `rebuildMesh()` if
+  `affectsMesh` and the given signal's `.emit()` if one is given (at
+  least one, both for the palette editor's Apply) - there's no implicit
+  default signal,
   since different `CanvasController` methods announce themselves
   differently (`selectionChanged`, `paletteChanged`,
   `viewSettingsChanged`). Every `CanvasController` method, and each
@@ -456,6 +457,7 @@ nothing):
 | `setTubeMargin(value)`, `setWallThickness(value)`, `setBulgeSize(value)` | `with projectController.editing(affectsMesh=True):` — these do change `Mesh`'s triangles (see `componentTriangles` in `pixelComponents.py`), unlike `cellWidth`/`cellHeight` below |
 | `setCellWidth(mm)`, `setCellHeight(mm)` | `with projectController.editing(signal=projectController.viewSettingsChanged):` — export-only scale, so `affectsMesh` doesn't apply here; these never touch `Mesh`'s own unit-based triangles |
 | `renameColor(index, name)`, `recolorColor(index, rgb)` | `with projectController.editing(signal=projectController.paletteChanged):` |
+| `replacePalette(palette, sources)` | `with projectController.editing(affectsMesh=<colors added or removed>, signal=projectController.paletteChanged):` — the palette editor's Apply: an edited copy of the palette, where `sources[i]` is the old index new entry `i` came from (None if added). `Canvas.replacePalette` moves pixels with their colors and gives a deleted color's pixels the nearest remaining color; returns the old-to-new index mapping |
 | `autoNameUnnamedColors()` | `with projectController.editing(signal=projectController.paletteChanged):`, skipped entirely (no undo snapshot, no signal) if every entry already has a name — fills in every still-unnamed entry via `colorNaming.autoNamesForUnnamed` as one edit; called by `ProjectController.save()`, not tied to any UI action of its own |
 | `selectAll()`, `deselectAll()`, `invertSelection()` | `with projectController.editing(signal=projectController.selectionChanged):` — whole-canvas selection ops with no click position at all, so not a `Tool`'s job either (see `FunctionalTool.onPress`); bound to keyboard shortcuts by `KeymapController`, not a canvas click |
 
@@ -526,17 +528,21 @@ concern, not domain state).
   - `TickToggle`, `ColorSwatch`, `SectionLabel(divider=True)` (the "|"),
     `labelled("Mode", widget)`, `row(*widgets)`.
 - **`utils/ui/menuBar.py`, `toolRail.py`, `toolOptionsBar.py`,
-  `paletteRail.py`, `meshSettingsWindow.py`, `statusBar.py`,
+  `paletteRail.py`/`paletteEditor.py`/`swatches.py`, `meshSettingsWindow.py`, `statusBar.py`,
   `settingsWindow.py`** — the concrete panels `AppWindow` assembles:
   File/Edit/View/Mesh menu (`MenuBar`), tool selector (`ToolRail`), the
   active tool's own options plus Undo/Redo (`ToolOptionsBar`), the
   palette column (`PaletteRail`: swatch grid - left click primary, right
-  click secondary - Edit... for the primary color in an `EditColorWindow`
-  popup (a draft: name, a `ColorPlane` saturation/value square with a hue
-  strip, R/G/B and hex, applied live through a `Debouncer`), the primary/secondary swatches with swap, and the layer number
+  click secondary - Edit... opening the `PaletteEditorWindow`, the
+  primary/secondary swatches with swap, and the layer number
   the layer tools draw with, all through the shared `PaintState`), the
   Mesh Settings popup (`MeshSettingsWindow`, opened from Mesh > Mesh
   Settings...: Solid, base margin, cell size, structural geometry), the
+  palette editor (`PaletteEditorWindow`: the palette on the left - pick
+  the color to edit, + adds, X deletes - and its name, a `ColorPlane`
+  saturation/value square with hue strip, R/G/B and hex on the right;
+  edits stay on a copy until Apply, one undo step through
+  `CanvasController.replacePalette`, and Cancel drops them), the
   bottom status strip (`StatusBar`), and the Settings window
   (`SettingsWindow`, below). The ones showing project state bind to a
   `ProjectController` (`bindProject`) and redraw off its signals; none of

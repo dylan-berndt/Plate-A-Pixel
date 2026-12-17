@@ -233,11 +233,12 @@ class ProjectController(QObject):
 
     @contextmanager
     def editing(self, affectsMesh=False, signal=None):
-        """Wrap one undoable edit: pushUndo() on entry, then either
-        rebuildMesh() (if affectsMesh) or the given signal's .emit() on
-        exit. Exactly one of affectsMesh/signal applies - there's no
-        implicit default signal, since different canvasController methods
-        announce themselves differently (selectionChanged, paletteChanged,
+        """Wrap one undoable edit: pushUndo() on entry, then on exit
+        rebuildMesh() if affectsMesh and the given signal's .emit() if one
+        is given - at least one of the two, and both when an edit needs
+        both (the palette editor's Apply). There's no implicit default
+        signal, since different canvasController methods announce
+        themselves differently (selectionChanged, paletteChanged,
         viewSettingsChanged). Used by canvasController's methods, and by
         the FunctionalTool subclasses, so each is a single `with` block
         instead of repeating pushUndo()/emit-or-rebuild by hand."""
@@ -246,7 +247,7 @@ class ProjectController(QObject):
         yield
         if affectsMesh:
             self.rebuildMesh()
-        else:
+        if signal is not None:
             signal.emit()
 
     def _pushUndoNow(self):

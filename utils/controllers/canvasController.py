@@ -110,6 +110,16 @@ class CanvasController:
         with self.projectController.editing(signal=self.projectController.paletteChanged):
             self.project.canvas.palette.setColor(index, rgb)
 
+    def replacePalette(self, palette, sources):
+        """The palette editor's Apply: every rename, recolor, addition and
+        deletion at once, as one undo step (see Canvas.replacePalette).
+        Rebuilds the mesh only if colors were added or removed - a pixel's
+        color index changing is what changes the mesh. Returns the
+        old-to-new index mapping."""
+        structural = sources != list(range(len(self.project.canvas.palette)))
+        with self.projectController.editing(affectsMesh=structural, signal=self.projectController.paletteChanged):
+            return self.project.canvas.replacePalette(palette, sources)
+
     def autoNameUnnamedColors(self):
         """Fills in a name for every currently-unnamed palette entry (see
         colorNaming.autoNamesForUnnamed) as one real, undoable edit - a

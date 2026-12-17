@@ -239,6 +239,23 @@ class Canvas:
         mask, top, left = self._circleMask(position, radius)
         self.layers[top:top + mask.shape[0], left:left + mask.shape[1]][mask] = layer
 
+    def replacePalette(self, palette, sources):
+        """Swaps in `palette`, an edited copy of this one: its entry i came
+        from old entry `sources[i]`, or is new if that's None. Pixels follow
+        their color to its new index; pixels of a color that's gone (deleted)
+        take the remaining color nearest to it, since every pixel needs one.
+        Returns the old-to-new index for every old entry."""
+        remap = [None] * len(self.palette)
+        for new, old in enumerate(sources):
+            if old is not None:
+                remap[old] = new
+        for old, new in enumerate(remap):
+            if new is None:
+                remap[old] = palette.nearestIndex(self.palette[old].color)
+        self.map = np.array(remap, dtype=np.int32)[self.map]
+        self.palette = palette
+        return remap
+
     def renderImage(self):
         """The current picture - every cell's palette color - as an
         (H, W, 3) uint8 array. Unlike `image`, this reflects painting and

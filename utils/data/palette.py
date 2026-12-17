@@ -68,6 +68,19 @@ class Palette:
     def setColor(self, index, color):
         self._entries[index].color = tuple(int(c) for c in color)
 
+    def add(self, color, name=""):
+        """Appends a color; returns its index."""
+        self._entries.append(PaletteEntry(color=tuple(int(c) for c in color), name=name))
+        return len(self._entries) - 1
+
+    def remove(self, index):
+        del self._entries[index]
+
+    def nearestIndex(self, color):
+        """The index of the entry closest to `color` (straight RGB distance)."""
+        distances = ((self.colors.astype(int) - np.array(color, dtype=int)) ** 2).sum(axis=1)
+        return int(distances.argmin())
+
     def to_dict(self):
         return [entry.to_dict() for entry in self._entries]
 

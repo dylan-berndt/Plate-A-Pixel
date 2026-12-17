@@ -1,0 +1,169 @@
+from copy import deepcopy
+
+import numpy as np
+import pytest
+from PIL import Image
+from PySide6.QtCore import Qt, QPoint
+from PySide6.QtTest import QTest
+
+from utils.controllers.appController import AppController
+from utils.data.canvas import Canvas
+from utils.data.palette import Palette
+from utils.ui.paletteRail import PaletteRail
+from .fixtures import make_pixel_art
+
+
+# -- the data layer -----------------------------------------------------------
+
+def _canvas():
+    canvas = Canvas(make_pixel_art())
+    assert len(canvas.palette) >= 3
+    return canvas
+
+
+def test_replace_palette_keeps_pixels_on_their_colors():
+    canvas = _canvas()
+    before = canvas.renderImage()
+    palette = deepcopy(canvas.palette)
+    palette.add((1, 2, 3), "New")
+    remap = canvas.replacePalette(palette, list(range(len(palette) - 1)) + [None])
+    assert remap == list(range(len(remap)))
+    assert np.array_equal(canvas.renderImage(), before)
+
+
+def test_replace_palette_moves_a_deleted_colors_pixels_to_the_nearest_color():
+    canvas = _canvas()
+    old = deepcopy(canvas.palette)
+    used = int(canvas.map.flat[0])
+    palette = deepcopy(old)
+    palette.remove(used)
+    sources = [i for i in range(len(old)) if i != used]
+    remap = canvas.replacePalette(palette, sources)
+
+    nearest = palette.nearestIndex(old[used].color)
+    assert remap[used] == nearest
+    for oldIndex in sources:
+        assert remap[oldIndex] == sources.index(oldIndex)
+    assert canvas.map.max() < len(palette)
+    assert int(canvas.map.flat[0]) == nearest
+
+
+def test_palette_add_remove_and_nearest():
+    palette = Palette([(0, 0, 0), (255, 255, 255)])
+    assert palette.add((250, 250, 250), "Almost White") == 2
+    assert palette.nearestIndex((240, 240, 240)) == 2
+    palette.remove(2)
+    assert len(palette) == 2
+    assert palette.nearestIndex((240, 240, 240)) == 1
+
+
+# -- the editor ---------------------------------------------------------------
+
+@pytest.fixture
+def appController(tmp_path):
+    path = tmp_path / "sprite.png"
+    Image.fromarray(make_pixel_art()).save(path)
+    app = AppController()
+    app.newProjectFromImage(str(path))
+    return app
+
+
+@pytest.fixture
+def editor(appController):
+    rail = PaletteRail(toolController=appController.toolController)
+    rail.bindProject(appController.activeController)
+    rail._openEditor()
+    window = rail._editWindow
+    yield window
+    window.close()
+
+
+def _palette(appController):
+    return appController.activeController.project.canvas.palette
+
+
+def test_editor_opens_on_the_primary_color(appController, editor):
+    paintState = appController.toolController.paintState
+    paintState.setColor(1)
+    editor.startEditing()
+    assert editor._selected == 1
+
+
+def test_selecting_a_color_does_not_change_the_paint_colors(appController, editor):
+    paintState = appController.toolController.paintState
+    before = (paintState.color, paintState.secondaryColor)
+    QTest.mouseClick(editor._grid, Qt.LeftButton, pos=editor._grid._rect(2).center())
+    assert editor._selected == 2
+    assert (paintState.color, paintState.secondaryColor) == before
+
+
+def test_edits_wait_for_apply_and_apply_is_one_undo_step(appController, editor):
+    controller = appController.activeController
+    original = deepcopy(_palette(appController))
+    undoDepth = len(controller._undoStack)
+
+    editor._select(1)
+    editor._nameEdit.setText("Moss")
+    editor._nameEdit.editingFinished.emit()
+    editor._channels[0]._commit(200)
+    editor._add()
+    assert [e.color for e in _palette(appController)] == [e.color for e in original]
+    assert _palette(appController)[1].name == original[1].name
+    assert editor._applyButton.isEnabled() and editor._cancelButton.text() == "Cancel"
+
+    editor._apply()
+    palette = _palette(appController)
+    assert palette[1].name == "Moss" and palette[1].color[0] == 200
+    assert len(palette) == len(original) + 1
+    assert palette[len(original)].name  # the added color was given a name
+    assert len(controller._undoStack) == undoDepth + 1
+    assert not editor._applyButton.isEnabled() and editor._cancelButton.text() == "Close"
+
+    controller.undo()
+    assert [e.color for e in _palette(appController)] == [e.color for e in original]
+
+
+def test_cancel_drops_unapplied_edits(appController, editor):
+    original = deepcopy(_palette(appController))
+    editor._select(0)
+    editor._delete()
+    editor._cancel()
+    assert len(_palette(appController)) == len(original)
+    assert len(editor._palette) == len(original)
+    assert not editor.isVisible()
+
+
+def test_delete_keeps_the_paint_colors_on_their_colors(appController, editor):
+    paintState = appController.toolController.paintState
+    paintState.setColor(2)
+    paintState.setSecondaryColor(0)
+    primaryColor = _palette(appController)[2].color
+    secondaryColor = _palette(appController)[0].color
+
+    editor._select(1)
+    editor._delete()
+    editor._apply()
+    assert _palette(appController)[paintState.color].color == primaryColor
+    assert _palette(appController)[paintState.secondaryColor].color == secondaryColor
+
+
+def test_the_last_color_cannot_be_deleted(appController, editor):
+    while len(editor._palette) > 1:
+        editor._delete()
+    assert not editor._deleteButton.isEnabled()
+    editor._delete()
+    assert len(editor._palette) == 1
+
+
+def test_plane_and_hex_set_the_selected_color(editor):
+    editor._select(0)
+    plane = editor._plane
+    QTest.mouseClick(plane, Qt.LeftButton, pos=QPoint(1, 1))  # QPoint(0, 0) would mean "the centre" to QTest
+    assert min(editor._palette[0].color) >= 245  # the plane's top-left corner: no saturation, full value
+
+    editor._hexEdit.setText("#102030")
+    editor._hexEdit.editingFinished.emit()
+    assert editor._palette[0].color == (16, 32, 48)
+    editor._hexEdit.setText("nonsense")
+    editor._hexEdit.editingFinished.emit()
+    assert editor._hexEdit.text() == "#102030"

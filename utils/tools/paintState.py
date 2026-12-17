@@ -7,11 +7,11 @@ class PaintState:
     like tool options it persists across tabs.
 
     `color` is an index into whichever project's palette is active when a
-    tool runs, not a color value: a palette's entries are only ever
-    renamed/recolored, never added or removed, so an index stays
-    meaningful for the life of a project - but it can be out of range for
-    a *different*, smaller project after a tab switch, so tools go through
-    `colorFor(palette)` rather than reading `color` raw.
+    tool runs, not a color value. The palette editor moves these along when
+    it adds or deletes colors (see CanvasController.replacePalette), but an
+    index can still be out of range for a *different*, smaller project
+    after a tab switch, so tools go through `colorFor(palette)` rather
+    than reading `color` raw.
 
     `layer` is a height. Below 1 means "no pixel here" (see
     Canvas.layers), so 0 is "empty" and a layer brush set to it erases.
