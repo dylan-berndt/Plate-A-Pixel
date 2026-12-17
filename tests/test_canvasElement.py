@@ -645,3 +645,46 @@ def test_right_click_does_nothing_for_a_tool_without_secondary(appController, pa
     assert not controller.project.canvas.selection.any()
     assert not controller.canUndo
     assert not paintArea._toolGestureActive
+
+
+# -- layer numbers ---------------------------------------------------------------
+
+def _labelInkBox(cell):
+    """The bounding box, relative to its cell, of the number drawn on the
+    top-left pixel of a layer canvas zoomed so a pixel is `cell` px wide."""
+    from utils.canvasElement import LayerCanvasArtist
+    from utils.data.canvas import Canvas
+    from utils.data.project import Project, ViewSettings
+    from utils.controllers.projectController import ProjectController
+    canvas = Canvas(make_pixel_art())
+    canvas.layers[:] = 1
+    canvas.layers[0, 0] = 7  # darkest of a 1..7 range: a light number on a dark pixel
+    artist = LayerCanvasArtist()
+    artist.resize(600, 600)
+    artist.bindProject(ProjectController(Project(canvas, viewSettings=ViewSettings(hollow=False, baseMargin=0))))
+    artist.setShowLabels(True)
+    artist.zoom = cell * 6 / 600
+    image = artist.grab().toImage()
+    origin = (600 - cell * 6) // 2
+    background = image.pixelColor(origin, origin)
+    inked = [(x, y) for y in range(cell) for x in range(cell)
+             if image.pixelColor(origin + x, origin + y) != background]
+    if not inked:
+        return None
+    xs, ys = zip(*inked)
+    return min(xs), min(ys), max(xs) + 1, max(ys) + 1
+
+
+def test_layer_numbers_scale_with_the_pixel():
+    # 20px and 30px pixels: 2 and 3 screen pixels per font pixel, so the
+    # number's box is exactly 1.5x - not the old jump between two font
+    # sizes partway through.
+    small, large = _labelInkBox(20), _labelInkBox(30)
+    assert small is not None and all(v % 2 == 0 for v in small)
+    assert large == tuple(v * 3 // 2 for v in small)
+
+
+def test_layer_numbers_are_hidden_below_one_screen_pixel_per_font_pixel():
+    from utils.canvasElement import LayerCanvasArtist
+    assert _labelInkBox(LayerCanvasArtist.LABEL_GRID) is not None
+    assert _labelInkBox(LayerCanvasArtist.LABEL_GRID - 2) is None

@@ -2,7 +2,7 @@ import math
 
 import numpy as np
 from PySide6.QtWidgets import QWidget, QVBoxLayout
-from PySide6.QtGui import QPainter, QImage, QColor, QPen, QPainterPath, QCursor
+from PySide6.QtGui import QPainter, QImage, QColor, QPen, QPainterPath, QCursor, QFont, QFontMetrics
 from PySide6.QtCore import Qt, QRect, QRectF, QPointF, QTimer, Signal
 
 from .ui import *
@@ -690,8 +690,8 @@ class LayerCanvasArtist(CanvasArtist):
     the same "empty" test pixelPlan.py's own PixelPlan.empty uses) gets a
     flat, out-of-range tone instead of being read as a real low height.
     Height numbers are drawn on top when showLabels is on (see the View
-    menu's "Show Layer Numbers" toggle in appWindow.py), skipped below a
-    cell size where text would just be unreadable clutter.
+    menu's "Show Layer Numbers" toggle in appWindow.py) - see LABEL_GRID
+    for how they scale, and below which zoom they're skipped.
 
     Only what a pixel is filled with differs from CanvasArtist - the
     selection overlay/marching ants and all mouse routing (CanvasArea,
@@ -701,18 +701,18 @@ class LayerCanvasArtist(CanvasArtist):
     LOW_GRAY = 60
     HIGH_GRAY = 255
     UNASSIGNED_GRAY = 235
-    # The layer canvas shares its pane with the color canvas (see
-    # AppWindow's 2D page), so its cells are routinely half the width
-    # they'd be as a full-pane view - a threshold tuned for a full pane
-    # (originally 14) left labels never appearing for anything but a
-    # tiny canvas. 6 is close to the floor where a single digit is still
-    # legible at all.
-    MIN_LABEL_CELL = 6
+    # Height numbers are the app's pixel font at its native size, scaled
+    # with the canvas pixel: one canvas pixel is LABEL_GRID font pixels
+    # across, at every zoom (a digit is 3x5 of them). Below one screen
+    # pixel per font pixel the scaled glyphs would lose pixels, so the
+    # numbers only show from there up.
+    LABEL_GRID = 10
 
     def __init__(self, theme: Theme = None, **kwargs):
         super().__init__(theme=theme, **kwargs)
         self.showLabels = False
         self._layerRange = None
+        self._labelImages = {}  # (text, color) -> the number drawn at native size, cropped to its ink
 
     def setShowLabels(self, show: bool):
         self.showLabels = bool(show)
@@ -753,24 +753,52 @@ class LayerCanvasArtist(CanvasArtist):
         target = QRectF(origin.x(), origin.y(), cell * cols, cell * rows)
         painter.drawImage(target, image)
 
+    def _labelImage(self, text, color):
+        """`text` in the app font at its native size, unantialiased, as an
+        image cropped to the pixels it inks."""
+        key = (text, color)
+        image = self._labelImages.get(key)
+        if image is None:
+            font = QFont(self._theme.fontFamily)
+            font.setPixelSize(NATIVE_FONT_SIZE)
+            font.setStyleStrategy(QFont.NoAntialias)
+            font.setHintingPreference(QFont.PreferNoHinting)
+            metrics = QFontMetrics(font)
+            full = QImage(metrics.horizontalAdvance(text) + 2, metrics.height() + 2, QImage.Format_ARGB32)
+            full.fill(Qt.transparent)
+            textPainter = QPainter(full)
+            textPainter.setFont(font)
+            textPainter.setPen(QColor(color))
+            textPainter.drawText(1, 1 + metrics.ascent(), text)
+            textPainter.end()
+            inked = [(x, y) for y in range(full.height()) for x in range(full.width()) if full.pixelColor(x, y).alpha()]
+            if inked:
+                xs, ys = zip(*inked)
+                full = full.copy(min(xs), min(ys), max(xs) - min(xs) + 1, max(ys) - min(ys) + 1)
+            image = self._labelImages[key] = full
+        return image
+
     def _paintOverlay(self, painter: QPainter, canvas, cell, origin):
-        if not self.showLabels or cell < self.MIN_LABEL_CELL or self._layerRange is None:
+        """Each assigned pixel's height, centred on the LABEL_GRID: the
+        native-size number scaled by the pixel's size, so it keeps its size
+        and place relative to the pixel at any zoom. Dark on light grays,
+        light on dark."""
+        scale = cell / self.LABEL_GRID
+        if not self.showLabels or scale < 1 or self._layerRange is None:
             return
         lo, hi = self._layerRange
         layers = canvas.layers
         ys, xs = np.nonzero(layers >= 1)
-
-        font = painter.font()
-        # 1x or 2x the pixel font's grid, whichever fits - never between.
-        font.setPixelSize(NATIVE_FONT_SIZE * (2 if cell >= 24 else 1))
-        painter.setFont(font)
+        grid = self.LABEL_GRID
 
         for y, x in zip(ys.tolist(), xs.tolist()):
             value = int(layers[y, x])
             gray = self._heightGray(value, lo, hi)
-            painter.setPen(QColor("#101010" if gray > 140 else "#f5f0ea"))
-            rect = QRectF(origin.x() + x * cell, origin.y() + y * cell, cell, cell)
-            painter.drawText(rect, Qt.AlignCenter | Qt.TextDontClip, str(value))
+            image = self._labelImage(str(value), self._theme.ink if gray > 140 else self._theme.paper)
+            width, height = image.width(), image.height()
+            left = origin.x() + x * cell + (grid - width) // 2 * scale
+            top = origin.y() + y * cell + (grid - height) // 2 * scale
+            painter.drawImage(QRectF(left, top, width * scale, height * scale), image)
 
 
 class CanvasArea(QWidget):
