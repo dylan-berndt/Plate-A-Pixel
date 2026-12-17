@@ -56,6 +56,9 @@ class MenuBar(QMenuBar):
     TEXT_TOP = 3 * STANDARD_SCALE  # as drawn; the item padding puts the names there, and the "|" matches
     PADDING_RIGHT = 2 * DIVIDER_GAP + STANDARD_SCALE - EDGE_INSET
 
+    # Open Image... goes through the Import Image dialog, which AppWindow
+    # owns (as it does the + tab's), so this only asks for it.
+    openImageRequested = Signal()
     exportRequested = Signal()
     settingsRequested = Signal()
     meshSettingsRequested = Signal()
@@ -81,7 +84,7 @@ class MenuBar(QMenuBar):
         fileMenu = ThemedMenu("File", theme, self)
         self.addMenu(fileMenu)
         openImageAction = fileMenu.addAction("Open Image...")
-        openImageAction.triggered.connect(self._newFromImage)
+        openImageAction.triggered.connect(self.openImageRequested.emit)
         openAction = fileMenu.addAction("Open Project...")
         openAction.setShortcut(QKeySequence.Open)
         openAction.triggered.connect(self._openProject)
@@ -152,11 +155,6 @@ class MenuBar(QMenuBar):
         return self._viewMenu
 
     # -- File --------------------------------------------------------------
-
-    def _newFromImage(self):
-        filePath, _ = QFileDialog.getOpenFileName(self, "Import Image", "", "PNG Files (*.png)")
-        if filePath:
-            self._appController.newProjectFromImage(filePath)
 
     def _openProject(self):
         filePath, _ = QFileDialog.getOpenFileName(self, "Open Project", "", "Plate-A-Pixel Files (*.pap)")

@@ -65,6 +65,7 @@ class AppWindow(QMainWindow):
         self.setStyleSheet(self.theme.stylesheet())
 
         self._menuBar = MenuBar(appController, theme=self.theme)
+        self._menuBar.openImageRequested.connect(self.openImage)
         self._menuBar.exportRequested.connect(self._onExportRequested)
         self._menuBar.settingsRequested.connect(self._onSettingsRequested)
         self._menuBar.meshSettingsRequested.connect(self._onMeshSettingsRequested)
@@ -297,10 +298,34 @@ class AppWindow(QMainWindow):
 
     # -- tab strip -----------------------------------------------------
 
+    IMAGE_FILTER = "Images (*.png *.jpg *.jpeg *.bmp *.gif *.webp)"
+
     def _newTab(self):
-        filePath, _ = QFileDialog.getOpenFileName(self, "Import Image", "", "PNG Files (*.png)")
-        if filePath:
-            self._appController.newProjectFromImage(filePath)
+        self.openImage()
+
+    def openImage(self, filePath=None):
+        """File > Open Image... and the + tab: pick an image, set up how it
+        comes in (ImportImageDialog), and open it as a new project. Returns
+        the new ProjectController, or None if nothing was opened."""
+        import os
+        from ..importDialog import ImportImageDialog
+        from ..data.imageImport import loadImage
+
+        if filePath is None:
+            filePath, _ = QFileDialog.getOpenFileName(self, "Open Image", "", self.IMAGE_FILTER)
+            if not filePath:
+                return None
+        name = os.path.splitext(os.path.basename(filePath))[0]
+        try:
+            image = loadImage(filePath)
+        except (OSError, ValueError) as error:
+            MessageWindow.ask(self, "Can't Open That Image", str(error), theme=self.theme)
+            return None
+        dialog = ImportImageDialog(image, name, theme=self.theme, parent=self)
+        dialog.exec()
+        if dialog.canvas is None:
+            return None
+        return self._appController.newProjectFromCanvas(dialog.canvas, name)
 
     def _selectTab(self, index):
         self._appController.setActiveProject(index)
