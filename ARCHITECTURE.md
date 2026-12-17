@@ -456,8 +456,7 @@ nothing):
 | `setMargin(margin)` | `with projectController.editing(affectsMesh=True):` |
 | `setTubeMargin(value)`, `setWallThickness(value)`, `setBulgeSize(value)` | `with projectController.editing(affectsMesh=True):` — these do change `Mesh`'s triangles (see `componentTriangles` in `pixelComponents.py`), unlike `cellWidth`/`cellHeight` below |
 | `setCellWidth(mm)`, `setCellHeight(mm)` | `with projectController.editing(signal=projectController.viewSettingsChanged):` — export-only scale, so `affectsMesh` doesn't apply here; these never touch `Mesh`'s own unit-based triangles |
-| `renameColor(index, name)`, `recolorColor(index, rgb)` | `with projectController.editing(signal=projectController.paletteChanged):` |
-| `replacePalette(palette, sources)` | `with projectController.editing(affectsMesh=<colors added or removed>, signal=projectController.paletteChanged):` — the palette editor's Apply: an edited copy of the palette, where `sources[i]` is the old index new entry `i` came from (None if added). `Canvas.replacePalette` moves pixels with their colors and gives a deleted color's pixels the nearest remaining color; returns the old-to-new index mapping |
+| `replacePalette(palette, sources)` | `with projectController.editing(affectsMesh=<colors added or removed>, signal=projectController.paletteChanged):` — the palette editor's Apply, and the only way the palette is edited: an edited copy of the palette, where `sources[i]` is the old index new entry `i` came from (None if added). `Canvas.replacePalette` moves pixels with their colors and gives a deleted color's pixels the nearest remaining color; returns the old-to-new index mapping |
 | `autoNameUnnamedColors()` | `with projectController.editing(signal=projectController.paletteChanged):`, skipped entirely (no undo snapshot, no signal) if every entry already has a name — fills in every still-unnamed entry via `colorNaming.autoNamesForUnnamed` as one edit; called by `ProjectController.save()`, not tied to any UI action of its own |
 | `selectAll()`, `deselectAll()`, `invertSelection()` | `with projectController.editing(signal=projectController.selectionChanged):` — whole-canvas selection ops with no click position at all, so not a `Tool`'s job either (see `FunctionalTool.onPress`); bound to keyboard shortcuts by `KeymapController`, not a canvas click |
 
@@ -483,7 +482,7 @@ concern, not domain state).
   so retheming is one object instead of a grep across widgets. Every
   composite widget below takes a `Theme` instead of hardcoding colors.
 - **`utils/ui/elements.py`** — the shared widget primitives everything
-  else is built from (`Text`/`SectionLabel`/`MonoText`, `Button`/
+  else is built from (`Text`/`SectionLabel`/`MonoText`, `BubbleButton`/`TextButton`/
   `GlyphButton`, `Slider`/`NumberField`/`KeyField`/`Dropdown`/
   `SegmentedControl`, `PopupWindow`/`MessageWindow`, `Tab`/`TabBar`, `ViewModeTabs` (the
   Canvas/Layer/Mesh work-area switcher - squared tops, rounded bottoms,

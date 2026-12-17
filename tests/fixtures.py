@@ -1,4 +1,16 @@
+from copy import deepcopy
+
 import numpy as np
+
+
+def applyPaletteEdit(controller, edit):
+    """What the palette editor's Apply does, for tests that just need a
+    palette changed: `edit(palette)` changes a copy (renames and recolors,
+    no colors added or removed), which goes through
+    CanvasController.replacePalette as one undo step."""
+    palette = deepcopy(controller.project.canvas.palette)
+    edit(palette)
+    controller.canvasController.replacePalette(palette, list(range(len(palette))))
 
 # A small, hand-laid-out logical pixel-art grid shared across the test
 # suite. Chosen to exercise three bucket-select behaviors at once:

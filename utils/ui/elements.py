@@ -1,9 +1,9 @@
 from PySide6.QtWidgets import (
-    QLabel, QLineEdit, QSlider, QPushButton, QComboBox, QDialog, QWidget, QGridLayout,
+    QLabel, QLineEdit, QSlider, QPushButton, QComboBox, QDialog, QWidget,
     QHBoxLayout, QVBoxLayout, QButtonGroup, QKeySequenceEdit,
 )
 from PySide6.QtCore import Qt, QEvent, QObject, QTimer
-from PySide6.QtGui import QPixmap, QPainter, QColor, QDoubleValidator, QKeySequence
+from PySide6.QtGui import QPainter, QColor, QDoubleValidator, QKeySequence
 from .base import *
 from .nineSlice import paintBubble, BUBBLE_BORDER
 from .sprites import sprite, STANDARD_SCALE
@@ -125,26 +125,6 @@ class Slider(QSlider):
 
         self.handleValue = handleValue
         self.valueChanged.connect(self.handleValue)
-
-
-class Image(QLabel):
-    def __init__(self, pixmap: QPixmap, **kwargs):
-        super().__init__(**kwargs)
-        self.setPixmap(pixmap)
-
-
-class Button(QPushButton):
-    def __init__(self, onClick, **kwargs):
-        super().__init__(**kwargs)
-
-        self.onClick = onClick
-        self.clicked.connect(self.onClick)
-
-    # Kept to mirror the old Button(...).add(Text(...)) call pattern from
-    # main.py; a QPushButton just takes its label as text directly.
-    def add(self, element: QLabel):
-        self.setText(element.text())
-        return self
 
 
 class Dropdown(QComboBox):
@@ -282,18 +262,6 @@ class MessageWindow(PopupWindow):
         window = cls(title, text, choices, theme=theme, parent=parent)
         window.exec()
         return window.choice
-
-
-class Grid(QWidget):
-    def __init__(self, margins=(0, 0, 0, 0), **kwargs):
-        super().__init__(**kwargs)
-
-        self._layout = QGridLayout(self)
-        self._layout.setContentsMargins(*margins)
-
-    def add(self, element: QWidget, position, size):
-        self._layout.addWidget(element, position[1], position[0], size[1], size[0])
-        return self
 
 
 class GlyphButton(QPushButton):

@@ -3,7 +3,7 @@ from ..data.colorNaming import autoNamesForUnnamed
 
 class CanvasController:
     """The one place a view calls to edit a project's content: height/
-    hollow/margin, export cell scale, and palette naming (selection lives
+    hollow/margin, export cell scale, and the palette (selection lives
     directly on WandTool/BrushSelectTool instead - see below). Each
     method is a single `with self.projectController.editing(...):` block
     - that context manager (see ProjectController.editing) pushes the
@@ -101,14 +101,6 @@ class CanvasController:
             self.project.viewSettings.cellHeight = mm
 
     # -- palette ----------------------------------------------------------
-
-    def renameColor(self, index, name):
-        with self.projectController.editing(signal=self.projectController.paletteChanged):
-            self.project.canvas.palette.rename(index, name)
-
-    def recolorColor(self, index, rgb):
-        with self.projectController.editing(signal=self.projectController.paletteChanged):
-            self.project.canvas.palette.setColor(index, rgb)
 
     def replacePalette(self, palette, sources):
         """The palette editor's Apply: every rename, recolor, addition and

@@ -7,7 +7,7 @@ from utils.data.mesh import Mesh
 from utils.data.project import Project, ViewSettings
 from utils.controllers.canvasController import CanvasController
 from utils.controllers.projectController import ProjectController, _MeshWorker
-from .fixtures import RED_BLOCK, RED_ISLAND, make_pixel_art
+from .fixtures import RED_BLOCK, RED_ISLAND, make_pixel_art, applyPaletteEdit
 from .conftest import waitForMeshWorker, spy
 
 
@@ -202,8 +202,8 @@ def test_save_auto_names_unnamed_palette_entries_first(controller, tmp_path):
     # Canvas already auto-names every entry on import (see colorNaming.py)
     # - blank one back out to set up the "still unnamed" case save() is
     # actually meant to backfill (a user clearing a name by hand, e.g.).
-    palette = controller.project.canvas.palette
-    controller.canvasController.renameColor(0, "")
+    applyPaletteEdit(controller, lambda palette: palette.rename(0, ""))
+    palette = controller.project.canvas.palette  # after: an applied edit swaps in a new Palette
     assert any(not entry.name for entry in palette)
 
     controller.save(str(tmp_path / "test.pap"))
@@ -212,7 +212,7 @@ def test_save_auto_names_unnamed_palette_entries_first(controller, tmp_path):
 
 
 def test_save_does_not_touch_already_named_entries(controller, tmp_path):
-    controller.canvasController.renameColor(0, "My Custom Name")
+    applyPaletteEdit(controller, lambda palette: palette.rename(0, "My Custom Name"))
 
     controller.save(str(tmp_path / "test.pap"))
 
@@ -220,7 +220,7 @@ def test_save_does_not_touch_already_named_entries(controller, tmp_path):
 
 
 def test_save_without_a_path_raises_before_auto_naming_anything(controller):
-    controller.canvasController.renameColor(0, "")
+    applyPaletteEdit(controller, lambda palette: palette.rename(0, ""))
     palette = controller.project.canvas.palette
 
     with pytest.raises(ValueError):

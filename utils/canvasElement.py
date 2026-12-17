@@ -24,7 +24,7 @@ class CanvasArtist(QWidget):
     than canvas.image - canvas.image is only the array Canvas was built
     from and never gets touched again (see canvas.py), so drawing from it
     directly would keep showing a color's *original* RGB after a recolor
-    (CanvasController.recolorColor only updates the Palette entry)."""
+    (a recolor only updates the Palette entry)."""
 
     # Explicit dash pattern (in pen-width units: 3 on, 2 off), not the
     # predefined Qt.DashLine - its exact period isn't part of the public
