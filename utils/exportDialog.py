@@ -73,8 +73,7 @@ class ExportDialog(PopupWindow):
         form.addStretch(1)
 
         self._exportButton = BubbleButton("Export", onClick=self._doExport, theme=theme)
-        form.addWidget(row(BubbleButton("Cancel", onClick=self.reject, theme=theme), self._exportButton,
-                           alignRight=True))
+        form.addWidget(row(None, BubbleButton("Cancel", onClick=self.reject, theme=theme), self._exportButton))
 
         projectController.viewSettingsChanged.connect(self._refreshCellSizes)
         projectController.meshReady.connect(self._refreshWarnings)

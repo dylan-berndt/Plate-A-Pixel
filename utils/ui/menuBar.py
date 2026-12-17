@@ -47,6 +47,8 @@ class MenuBar(QMenuBar):
     maintaining a second copy of "what shortcut does this" that could
     drift from what KeymapController/SettingsWindow actually have bound."""
 
+    HEIGHT = 10 * STANDARD_SCALE
+
     exportRequested = Signal()
     settingsRequested = Signal()
     meshSettingsRequested = Signal()
@@ -119,7 +121,11 @@ class MenuBar(QMenuBar):
 
         # The menu row is also the window's title bar: its controls at the
         # right, and dragging (or double-clicking) anywhere but a menu name.
-        self.setCornerWidget(WindowControls(), Qt.TopRightCorner)
+        # As drawn: the row is 10 art pixels tall, the controls 2 down from its top.
+        self.setFixedHeight(self.HEIGHT)
+        controls = WindowControls()
+        controls.setContentsMargins(0, 2 * STANDARD_SCALE, 0, 0)
+        self.setCornerWidget(controls, Qt.TopRightCorner)
         WindowDragger(self, onDoubleClick=toggleMaximized, canStart=lambda pos: self.actionAt(pos) is None)
 
     def paintEvent(self, event):

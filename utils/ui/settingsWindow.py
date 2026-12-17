@@ -1,4 +1,3 @@
-from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence
 
 from .base import Theme
@@ -27,7 +26,7 @@ class SettingsWindow(PopupWindow):
             field.editingFinished.connect(lambda c=command: self._rebind(c.id))
             reset = BubbleButton("Reset", onClick=lambda checked=False, c=command: self._reset(c.id), theme=theme)
             self._fields[command.id] = field
-            self.body.addWidget(labelled(command.label, field, reset, theme=theme), 0, Qt.AlignLeft)
+            self.body.addWidget(labelled(command.label, field, reset, theme=theme, alignRight=True))
 
     def _bound(self, commandId):
         return QKeySequence(self._keymapController.preferences.keybind(commandId))

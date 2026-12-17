@@ -261,10 +261,10 @@ class MessageWindow(PopupWindow):
         message.setFixedWidth(self.TEXT_WIDTH)
         message.setStyleSheet(f"color: {theme.ink};")
         self.body.addWidget(message)
-        self.body.addWidget(row(*(
+        self.body.addWidget(row(None, *(
             BubbleButton(choice, onClick=lambda checked=False, c=choice: self._choose(c), theme=theme)
             for choice in choices
-        ), alignRight=True))
+        )))
 
     def _choose(self, choice):
         self.choice = choice
@@ -822,23 +822,25 @@ class TabBar(Panel):
 
 # -- Options-schema-driven controls -----------------------------------------
 
-def row(*widgets, spacing: int = 4, alignRight: bool = False) -> QWidget:
-    """`widgets` side by side; `alignRight` pushes them to the right end of
-    whatever width the row is given."""
+def row(*widgets, spacing: int = 4) -> QWidget:
+    """`widgets` side by side. A None among them is a stretch: whatever
+    follows it is pushed to the right end of the row's width."""
     container = QWidget()
     layout = QHBoxLayout(container)
     layout.setContentsMargins(0, 0, 0, 0)
     layout.setSpacing(spacing)
-    if alignRight:
-        layout.addStretch(1)
     for widget in widgets:
-        layout.addWidget(widget)
+        if widget is None:
+            layout.addStretch(1)
+        else:
+            layout.addWidget(widget)
     return container
 
 
-def labelled(label: str, *widgets, theme: Theme = None) -> QWidget:
-    """"Label |" followed by `widgets`, as one row."""
-    return row(SectionLabel(label, theme=theme, divider=True), *widgets)
+def labelled(label: str, *widgets, theme: Theme = None, alignRight: bool = False) -> QWidget:
+    """"Label |" followed by `widgets`, as one row - with `alignRight`, the
+    label stays left and the widgets go to the right end."""
+    return row(SectionLabel(label, theme=theme, divider=True), *((None,) if alignRight else ()), *widgets)
 
 
 def buildOptionWidget(option, currentValue, onChange, theme: Theme = None):
