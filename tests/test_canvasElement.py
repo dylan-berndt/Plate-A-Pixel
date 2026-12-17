@@ -688,3 +688,30 @@ def test_layer_numbers_are_hidden_below_one_screen_pixel_per_font_pixel():
     from utils.canvasElement import LayerCanvasArtist
     assert _labelInkBox(LayerCanvasArtist.LABEL_GRID) is not None
     assert _labelInkBox(LayerCanvasArtist.LABEL_GRID - 2) is None
+
+def test_layer_numbers_are_cached_until_the_layers_change():
+    from PySide6.QtGui import QImage
+    from utils.canvasElement import LayerCanvasArtist
+    from utils.data.canvas import Canvas
+    from utils.data.project import Project, ViewSettings
+    from utils.controllers.projectController import ProjectController
+    canvas = Canvas(make_pixel_art())
+    canvas.layers[:] = 1
+    canvas.layers[0, 0] = 7
+    artist = LayerCanvasArtist()
+    artist.resize(600, 600)
+    artist.bindProject(ProjectController(Project(canvas, viewSettings=ViewSettings(hollow=False, baseMargin=0))))
+    artist.setShowLabels(True)
+    artist.zoom = 20 * 6 / 600
+    target = QImage(600, 600, QImage.Format_ARGB32_Premultiplied)
+
+    artist.render(target)
+    first = artist._overlay
+    artist.render(target)
+    assert artist._overlay is first  # nothing changed: reused
+
+    before = target.copy()
+    canvas.layers[0, 0] = 3  # same range, different number
+    artist.render(target)
+    assert artist._overlay is not first
+    assert target != before
