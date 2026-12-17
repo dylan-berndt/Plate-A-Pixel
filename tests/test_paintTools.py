@@ -335,8 +335,8 @@ def test_paint_edits_invalidate_the_mesh(app):
     controller.meshInvalidated.connect(lambda: invalidated.append(1))
     app.toolController.setActiveTool("bucketLayer")
 
-    app.toolController.press((0, 0))
-    app.toolController.release((0, 0))
+    app.toolController.press((0, 0), useLayers=True)
+    app.toolController.release((0, 0), useLayers=True)
 
     assert invalidated
 
@@ -517,9 +517,9 @@ def test_layer_brush_raise_stroke_undoes_as_one_step(app):
     tc.setActiveTool("brushLayer")
     tc.registry.activeTool.selections.update(mode="raise", size=1)
 
-    tc.press((3, 0))
-    tc.drag((3, 5))
-    tc.release((3, 5))
+    tc.press((3, 0), useLayers=True)
+    tc.drag((3, 5), useLayers=True)
+    tc.release((3, 5), useLayers=True)
     assert (canvas.layers[3] == 2).all()
 
     controller.undo()

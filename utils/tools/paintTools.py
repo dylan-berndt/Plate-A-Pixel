@@ -85,6 +85,7 @@ class _PaintBrushTool(FunctionalTool):
 
 class BrushColorTool(_PaintBrushTool):
     paintInputs = ("color",)
+    pane = "color"
 
     def __init__(self, paintState: PaintState):
         super().__init__("brushColor", paintState)
@@ -103,6 +104,7 @@ class BrushLayerTool(_PaintBrushTool):
     Canvas.brushShiftLayer)."""
 
     paintInputs = ("layer",)
+    pane = "layer"
     supportsSecondary = False
 
     def __init__(self, paintState: PaintState):
@@ -133,11 +135,11 @@ class _BucketFillTool(FunctionalTool):
     """Click fills the region Canvas.regionMask picks out - the same
     region WandTool would select. Like WandTool, *what counts as matching*
     follows the pane clicked: on the color canvas a region is cells of the
-    same color, on the layer canvas cells of the same height. That's
-    independent of what's being painted, so a layer bucket on the color
-    canvas assigns a height to a whole colored shape, and a color bucket
-    on the layer canvas colors a whole height. As with the brushes, only
-    the color bucket takes a right click (it fills the secondary color).
+    same color, on the layer canvas cells of the same height. Each bucket
+    only works on its own pane (see Tool.pane), so in practice the color
+    bucket matches colors and the layer bucket heights. As with the
+    brushes, only the color bucket takes a right click (it fills the
+    secondary color).
     With a selection, the fill only covers and spreads through selected
     cells (see Canvas.editMask/regionMask)."""
 
@@ -163,6 +165,7 @@ class _BucketFillTool(FunctionalTool):
 
 class BucketColorTool(_BucketFillTool):
     paintInputs = ("color",)
+    pane = "color"
     supportsSecondary = True
 
     def __init__(self, paintState: PaintState):
@@ -177,6 +180,7 @@ class BucketColorTool(_BucketFillTool):
 
 class BucketLayerTool(_BucketFillTool):
     paintInputs = ("layer",)
+    pane = "layer"
 
     def __init__(self, paintState: PaintState):
         super().__init__("bucketLayer", paintState)
@@ -193,7 +197,9 @@ class BucketLayerTool(_BucketFillTool):
 class _EyedropperTool(FunctionalTool):
     """Click (or drag) to load the value under the pointer into the shared
     PaintState. Changes no project data, so `editsProject` is False: no
-    undo step, no dirty flag."""
+    undo step, no dirty flag. Unlike the brushes and buckets, works on
+    either pane, and always samples its own property - the layer
+    eyedropper reads a pixel's height on the color pane too."""
 
     editsProject = False
 

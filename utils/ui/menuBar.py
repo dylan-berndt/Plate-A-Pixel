@@ -102,15 +102,13 @@ class MenuBar(QMenuBar):
 
         editMenu = ThemedMenu("Edit", theme, self)
         self.addMenu(editMenu)
-        self._undoAction = editMenu.addAction("Undo")
-        self._undoAction.setShortcut(QKeySequence.Undo)
-        self._undoAction.triggered.connect(self._undo)
-        self._redoAction = editMenu.addAction("Redo")
-        self._redoAction.setShortcut(QKeySequence.Redo)
-        self._redoAction.triggered.connect(self._redo)
+        keymapController = appController.keymapController
+        self._undoAction = keymapController.actions["undo"]
+        self._redoAction = keymapController.actions["redo"]
+        editMenu.addAction(self._undoAction)
+        editMenu.addAction(self._redoAction)
 
         editMenu.addSeparator()
-        keymapController = appController.keymapController
         editMenu.addAction(keymapController.actions["selectAll"])
         editMenu.addAction(keymapController.actions["deselectAll"])
         editMenu.addAction(keymapController.actions["invertSelection"])
@@ -183,16 +181,6 @@ class MenuBar(QMenuBar):
             controller.save(filePath)
 
     # -- Edit --------------------------------------------------------------
-
-    def _undo(self):
-        controller = self._appController.activeController
-        if controller is not None:
-            controller.undo()
-
-    def _redo(self):
-        controller = self._appController.activeController
-        if controller is not None:
-            controller.redo()
 
     def refreshUndoRedo(self):
         controller = self._appController.activeController

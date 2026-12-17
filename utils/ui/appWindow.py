@@ -69,6 +69,10 @@ class AppWindow(QMainWindow):
         self._menuBar.meshSettingsRequested.connect(self._onMeshSettingsRequested)
         self._menuBar.closeActiveTabRequested.connect(self._closeActiveTabFromMenu)
         self.setMenuBar(self._menuBar)
+        # No menu lists the tool shortcuts (brush size, next color/layer),
+        # so the window holds their actions for them to fire.
+        for commandId in appController.keymapController.TOOL_COMMANDS:
+            self.addAction(appController.keymapController.actions[commandId])
 
         central = QWidget()
         rootLayout = QVBoxLayout(central)

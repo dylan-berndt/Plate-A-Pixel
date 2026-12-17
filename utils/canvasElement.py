@@ -2,7 +2,7 @@ import math
 
 import numpy as np
 from PySide6.QtWidgets import QWidget, QVBoxLayout
-from PySide6.QtGui import QPainter, QImage, QColor, QPen, QPainterPath
+from PySide6.QtGui import QPainter, QImage, QColor, QPen, QPainterPath, QCursor
 from PySide6.QtCore import Qt, QRect, QRectF, QPointF, QTimer, Signal
 
 from .ui import *
@@ -828,6 +828,7 @@ class CanvasArea(QWidget):
         # pointer sits still over the canvas would leave its last preview
         # outline stuck on screen forever.
         appController.toolController.activeToolChanged.connect(self.artist.clearBrushPreview)
+        appController.toolController.toolOptionsChanged.connect(self._refreshBrushPreview)
 
     def bindProject(self, projectController):
         self.artist.bindProject(projectController)
@@ -899,15 +900,25 @@ class CanvasArea(QWidget):
         active, uses the same clamped position the drag itself uses (see
         mouseMoveEvent above) so the preview keeps tracking at the canvas
         edge instead of vanishing mid-stroke; otherwise a plain hover
-        outside the canvas clears it instead of clamping into view."""
+        outside the canvas clears it instead of clamping into view. Not
+        drawn on a pane the tool doesn't work on (see Tool.pane)."""
+        self._showBrushPreviewAt(event.position())
+
+    def _refreshBrushPreview(self, tool=None):
+        """Redraws the outline where the pointer is now - after a shortcut
+        changed the brush size, with no mouse move to do it."""
+        if self.underMouse():
+            self._showBrushPreviewAt(QPointF(self.mapFromGlobal(QCursor.pos())))
+
+    def _showBrushPreviewAt(self, position):
         tool = self._appController.toolController.registry.activeTool
-        if tool is None or not tool.brushPreview:
+        if tool is None or not tool.brushPreview or not tool.worksOn(self._useLayers):
             self.artist.clearBrushPreview()
             return
 
         pos = (
-            self.artist.clampToCanvas(event.position()) if self._toolGestureActive else
-            self.artist.mouseToCanvas(event.position())
+            self.artist.clampToCanvas(position) if self._toolGestureActive else
+            self.artist.mouseToCanvas(position)
         )
         if pos is None:
             self.artist.clearBrushPreview()

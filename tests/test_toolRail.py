@@ -170,8 +170,8 @@ def test_layer_number_follows_an_eyedropper_pick(paletteRail, appController):
     tc = appController.toolController
     appController.activeController.project.canvas.layers[2, 2] = 7
     tc.setActiveTool("eyedropperLayer")
-    tc.press((2, 2))
-    tc.release((2, 2))
+    tc.press((2, 2), useLayers=True)
+    tc.release((2, 2), useLayers=True)
     assert paletteRail._layerLabel.text() == "7"
 
 

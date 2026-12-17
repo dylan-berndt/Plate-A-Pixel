@@ -37,12 +37,21 @@ class Tool:
         something to this tool. If so its onPress/onDrag/onRelease also
         accept `secondary=False` and get `secondary=True` for a right-
         click gesture; if not, a right click does nothing (ToolController
-        never starts a gesture for it)."""
+        never starts a gesture for it).
+      * `pane` - which canvas pane the tool works on: "color", "layer",
+        or None for both (the selection tools). On the other pane a
+        press starts nothing and the brush preview isn't drawn."""
 
     paintInputs = ()
     brushPreview = False
     editsProject = True
     supportsSecondary = False
+    pane = None
+
+    def worksOn(self, useLayers: bool) -> bool:
+        """Whether the tool acts on the pane a gesture starts on - the
+        layer pane if `useLayers`, else the color pane."""
+        return self.pane is None or self.pane == ("layer" if useLayers else "color")
 
     def __init__(self, name: str, options: dict, selections: dict):
         self.name = name

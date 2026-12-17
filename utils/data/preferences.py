@@ -29,9 +29,16 @@ class Command:
 # (utils/controllers/keymapController.py) is where its id gets wired to
 # an actual handler.
 COMMANDS = [
+    Command("undo", "Undo", "Ctrl+Z"),
+    Command("redo", "Redo", "Ctrl+Y"),
     Command("selectAll", "Select All", "Ctrl+A"),
     Command("deselectAll", "Deselect All", "Ctrl+D"),
     Command("invertSelection", "Invert Selection", "Ctrl+I"),
+    # "=", not "+": the same key unshifted on US layouts, like "-".
+    Command("brushSizeUp", "Brush Size Up", "="),
+    Command("brushSizeDown", "Brush Size Down", "-"),
+    Command("nextPaint", "Next Color / Layer", "]"),
+    Command("previousPaint", "Previous Color / Layer", "["),
 ]
 
 _COMMANDS_BY_ID = {command.id: command for command in COMMANDS}
