@@ -473,10 +473,10 @@ here calls into `utils/data/` directly (the one exception is `Vector2`,
 `canvasElement.py`'s own screen-space pan/zoom helper - a UI-layer
 concern, not domain state).
 
-- **`utils/ui/fonts.py`** — loads the bundled pixel font (Vidae,
+- **`utils/ui/fonts.py`** — loads the bundled pixel font (Vidae Doe, all capitals,
   `assets/fonts/`, OFL - a copy with corrected line metrics, see the
   README there) and sets it app-wide with antialiasing off. It's only
-  crisp at multiples of 10px, so the size lives in `Theme.fontSize` (20)
+  crisp at multiples of 6px, so the size lives in `Theme.fontSize` (12)
   and widgets don't set their own.
 - **`utils/ui/base.py`** — `Theme`: the app's colors/fonts/chrome metrics
   as one dataclass (lifted from `design/ui-mockup.html`'s draft palette),

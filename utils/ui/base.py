@@ -66,9 +66,9 @@ class Theme:
 
     # -- fonts --
     # One family at one size: it's a pixel font, only crisp at multiples of
-    # its 10px native size (see fonts.py), so widgets don't set their own sizes.
-    fontFamily: str = "Vidae Plate"
-    fontSize: int = 20
+    # its 6px native size (see fonts.py), so widgets don't set their own sizes.
+    fontFamily: str = "Vidae Doe Plate"
+    fontSize: int = 12
 
     # Every plain line in the app: one art pixel (see sprites.STANDARD_SCALE).
     borderWidth: int = 2

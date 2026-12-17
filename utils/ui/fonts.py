@@ -7,7 +7,7 @@ from .sprites import ASSETS_DIR
 # The bundled font's native size: one font pixel per screen pixel. Only
 # multiples of this are crisp. Theme.fontSize is 2x it, so text and sprites
 # (STANDARD_SCALE) share a pixel size.
-NATIVE_FONT_SIZE = 10
+NATIVE_FONT_SIZE = 6
 
 
 def applyAppStyle(theme):
@@ -18,7 +18,7 @@ def applyAppStyle(theme):
     panes) would otherwise come out black."""
     QApplication.styleHints().setColorScheme(Qt.ColorScheme.Light)
     if theme.fontFamily not in QFontDatabase.families():
-        QFontDatabase.addApplicationFont(str(ASSETS_DIR / "fonts" / "vidae-plate.ttf"))
+        QFontDatabase.addApplicationFont(str(ASSETS_DIR / "fonts" / "vidae-doe-plate.ttf"))
     font = QFont(theme.fontFamily)
     font.setPixelSize(theme.fontSize)
     font.setStyleStrategy(QFont.NoAntialias)
