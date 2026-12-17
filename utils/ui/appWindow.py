@@ -1,23 +1,24 @@
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QFileDialog, QSplitter, QStackedLayout, QMessageBox,
+    QSizePolicy,
 )
 from PySide6.QtCore import Qt
 
 from .base import Theme
+from .fonts import applyAppStyle
 from .menuBar import MenuBar
 from .toolOptionsBar import ToolOptionsBar
 from .toolRail import ToolRail
 from .paletteRail import PaletteRail
-from .meshSettingsPanel import MeshSettingsPanel
+from .meshSettingsWindow import MeshSettingsWindow
 from .statusBar import StatusBar
 from .settingsWindow import SettingsWindow
-from .elements import TabBar, ViewModeTabs
-from .nineSlice import NineSliceEdge
+from .elements import Panel, TabBar, ViewModeTabs
 
 
 class AppWindow(QMainWindow):
     """Assembles every top-level piece (menu bar, tab strip, tool options
-    bar, tool rail, palette rail, mesh settings, status bar) around an
+    bar, tool rail, palette column, status bar, and the Mesh Settings popup) around an
     AppController and keeps them all in sync with it. The color canvas,
     layer canvas, and 3D mesh view (canvasElement.py/meshElement.py) are
     built separately and slotted in via setCanvasArea/setLayerCanvasArea/
@@ -54,11 +55,13 @@ class AppWindow(QMainWindow):
         self._settingsWindow = None
 
         self.setWindowTitle("Plate-A-Pixel")
+        applyAppStyle(self.theme)
         self.setStyleSheet(self.theme.stylesheet())
 
         self._menuBar = MenuBar(appController, theme=self.theme)
         self._menuBar.exportRequested.connect(self._onExportRequested)
         self._menuBar.settingsRequested.connect(self._onSettingsRequested)
+        self._menuBar.meshSettingsRequested.connect(self._onMeshSettingsRequested)
         self._menuBar.closeActiveTabRequested.connect(self._closeActiveTabFromMenu)
         self.setMenuBar(self._menuBar)
 
@@ -70,34 +73,24 @@ class AppWindow(QMainWindow):
         self._tabBar = TabBar(
             onSelect=self._selectTab, onClose=self._closeTab, onNewTab=self._newTab, theme=self.theme,
         )
-        rootLayout.addWidget(self._tabBar)
-
-        # Self-paints its own background and border with the app's
-        # nine-slice art now (see ToolOptionsBar.paintEvent) instead of
-        # QSS from here - same as toolRail/rightContainer below.
         self._optionsBar = ToolOptionsBar(appController, appController.toolController, theme=self.theme)
-        rootLayout.addWidget(self._optionsBar)
 
+        # Three columns, each starting right under the menu: the tool rail,
+        # the document (tabs, options, work area), and the right pane. Only
+        # the right pane can be resized.
         body = QHBoxLayout()
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(0)
 
-        # Plain widget, not a splitter pane - this one was a mistake to
-        # make resizable at all; only the right pane should be.
         self._toolRail = ToolRail(appController, appController.toolController, theme=self.theme)
-        # No longer a splitter pane, so this isn't a drag-resize floor -
-        # just a safety net so nothing else in the layout can squeeze the
-        # rail narrower than its own icons plus the margin above. Its
-        # background and right-edge border are self-painted (see
-        # ToolRail.paintEvent) with the same nine-slice art as the rest of
-        # the app's pixel-art borders, rather than drawn via QSS here.
-        self._toolRail.setMinimumWidth(40)
-        body.addWidget(self._toolRail)
+        leftColumn = self._column(self._columnHeader("right"), self._toolRail)
+        leftColumn.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
+        body.addWidget(leftColumn)
 
-        # Only the right pane is a QSplitter (with the work area as its
-        # other pane) so it alone can be dragged wider/narrower.
         splitter = QSplitter(Qt.Horizontal)
-        splitter.setHandleWidth(4)
+        # The handle is the black line between the work area and right pane.
+        splitter.setHandleWidth(self.theme.borderWidth)
+        splitter.setStyleSheet(f"QSplitter::handle {{ background: {self.theme.ink}; }}")
         splitter.setChildrenCollapsible(False)
 
         centerWidget = QWidget()
@@ -124,48 +117,31 @@ class AppWindow(QMainWindow):
             modes=("Canvas", "Layer", "Mesh"), active="Canvas", onChange=self._setViewMode, theme=self.theme,
             parent=centerWidget,
         )
-        # Flush against centerWidget's own top edge - centerWidget starts
-        # exactly where the tool options bar ends, so this is what puts
-        # the tabs' squared top against the bottom of that bar rather
-        # than leaving a gap.
-        self._viewModeTabs.move(10, 0)
         # The documented requirement for an ordinary widget to reliably
         # stay visually on top of a QOpenGLWidget sibling (see the class
         # docstring) - raise_() alone isn't enough on every platform.
         self._viewModeTabs.setAttribute(Qt.WA_AlwaysStackOnTop, True)
         self._viewModeTabs.raise_()
 
-        splitter.addWidget(centerWidget)
+        splitter.addWidget(self._column(self._tabBar, self._optionsBar, centerWidget))
 
-        # Self-paints its background and left-edge border via the same
-        # nine-slice art as the rest of the app's pixel-art borders - see
-        # the identical note on toolRail above - instead of QSS.
-        rightContainer = NineSliceEdge(self.theme.clay300, side="left", scale=2)
-        # Not an arbitrary floor: MeshSettingsPanel's rows use fixed
-        # (not shrinkable) widths sized for exactly this much space - see
-        # its CARD_CONTENT_WIDTH note - so narrower would clip a row's
-        # content rather than reflow it. The user can still widen this
-        # pane freely; just not below where it actually fits.
-        rightContainer.setMinimumWidth(250)
+        rightContainer = Panel(self.theme.clay400, theme=self.theme)
         rightLayout = QVBoxLayout(rightContainer)
-        rightLayout.setContentsMargins(rightContainer.borderThickness(), 0, 0, 0)
-        rightLayout.setSpacing(0)
-        self._paletteRail = PaletteRail(theme=self.theme)
-        self._meshSettingsPanel = MeshSettingsPanel(theme=self.theme)
-        # PaletteRail alone gets the stretch: it has its own internal
-        # scroll area for the row list (see PaletteRail.__init__), so it's
-        # the one that should absorb/yield extra vertical space, while
-        # MeshSettingsPanel always stays fully visible at its natural size
-        # instead of being pushed off the bottom as colors are added.
-        rightLayout.addWidget(self._paletteRail, 1)
-        rightLayout.addWidget(self._meshSettingsPanel)
-        splitter.addWidget(rightContainer)
+        rightLayout.setContentsMargins(0, 0, 0, 0)
+        self._paletteRail = PaletteRail(theme=self.theme, toolController=appController.toolController)
+        rightLayout.addWidget(self._paletteRail)
+        splitter.addWidget(self._column(self._columnHeader(), rightContainer))
+
+        # Built up front (hidden) so it follows the active project like
+        # everything else and is current whenever Mesh > Mesh Settings opens it.
+        self._meshSettingsWindow = MeshSettingsWindow(theme=self.theme, parent=self)
+        self._meshSettingsPlaced = False
 
         splitter.setStretchFactor(0, 1)
         splitter.setStretchFactor(1, 0)
-        # 250 (not the mockup's original 216) - see MeshSettingsPanel.
-        # CARD_CONTENT_WIDTH's own note on why that had to grow.
-        splitter.setSizes([1000, 250])
+        # The palette column starts as narrow as it goes (five swatches
+        # across, as drawn); widening it fits more per row.
+        splitter.setSizes([1000, 0])
 
         body.addWidget(splitter, 1)
         rootLayout.addLayout(body, 1)
@@ -181,6 +157,24 @@ class AppWindow(QMainWindow):
         appController.activeProjectChanged.connect(self._onActiveProjectChanged)
 
         self._onActiveProjectChanged(None)
+
+    def _column(self, *widgets):
+        """`widgets` stacked with no gaps, the last one taking the slack."""
+        column = QWidget()
+        layout = QVBoxLayout(column)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        for widget in widgets:
+            layout.addWidget(widget)
+        layout.setStretchFactor(widgets[-1], 1)
+        return column
+
+    def _columnHeader(self, *lines):
+        """The plain block level with the document tabs, over each side
+        column (the drawn UI has a decoration there, undecided for now)."""
+        header = Panel(self.theme.clay700, ("top", "bottom", *lines), theme=self.theme)
+        header.setFixedHeight(TabBar.HEIGHT)
+        return header
 
     # -- slotting in the Canvas/Layer/Mesh views once they exist ----------
 
@@ -261,6 +255,20 @@ class AppWindow(QMainWindow):
     def _onExportRequested(self):
         if self._exportHandler is not None:
             self._exportHandler()
+
+    def _onMeshSettingsRequested(self):
+        window = self._meshSettingsWindow
+        if not window.isVisible():
+            # First to the right edge of the work area, then wherever the
+            # user last dragged it.
+            if not self._meshSettingsPlaced:
+                window.adjustSize()
+                corner = self.mapToGlobal(self.rect().topRight())
+                window.move(corner.x() - window.width() - 160, corner.y() + 120)
+                self._meshSettingsPlaced = True
+        window.show()
+        window.raise_()
+        window.activateWindow()
 
     def _onSettingsRequested(self):
         # Built lazily and kept around (not re-created per click, not
@@ -371,6 +379,10 @@ class AppWindow(QMainWindow):
         controller.paletteChanged.connect(handler)
         controller.viewSettingsChanged.connect(handler)
         controller.meshReady.connect(handler)
+        # Edits that only announce meshInvalidated (the paint tools'
+        # strokes) would otherwise show no dirty marker until the mesh
+        # finished recomputing.
+        controller.meshInvalidated.connect(handler)
         # A full rebuild (not just the dirty-only refresh _onProjectEdited
         # gives every other edit signal above) - a save can change the
         # tab's actual label text (Project.save renames the project to
@@ -389,7 +401,7 @@ class AppWindow(QMainWindow):
         self._rebuildTabs()
         self._toolRail.bindProject(controller)
         self._paletteRail.bindProject(controller)
-        self._meshSettingsPanel.bindProject(controller)
+        self._meshSettingsWindow.bindProject(controller)
         if self.canvasArea is not None and hasattr(self.canvasArea, "bindProject"):
             self.canvasArea.bindProject(controller)
         if self.layerCanvasArea is not None and hasattr(self.layerCanvasArea, "bindProject"):

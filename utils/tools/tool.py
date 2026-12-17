@@ -21,7 +21,28 @@ class Tool:
     to edit anything.
 
     Concrete tools that actually act on a canvas position subclass
-    FunctionalTool, not Tool directly."""
+    FunctionalTool, not Tool directly.
+
+    Four class-level flags tell the views about a tool without them
+    knowing which tool it is:
+      * `paintInputs` - which PaintState values the tool draws with or
+        sets ("color" and/or "layer"), so the options bar can show them.
+      * `brushPreview` - whether the canvas should trace a hover outline
+        of the tool's `size` option under the pointer.
+      * `editsProject` - whether a gesture with this tool changes the
+        project at all. False (the eyedroppers) means ToolController
+        doesn't open an undo gesture for it, so sampling never dirties a
+        project or costs an undo step.
+      * `supportsSecondary` - whether a right-click gesture means
+        something to this tool. If so its onPress/onDrag/onRelease also
+        accept `secondary=False` and get `secondary=True` for a right-
+        click gesture; if not, a right click does nothing (ToolController
+        never starts a gesture for it)."""
+
+    paintInputs = ()
+    brushPreview = False
+    editsProject = True
+    supportsSecondary = False
 
     def __init__(self, name: str, options: dict, selections: dict):
         self.name = name

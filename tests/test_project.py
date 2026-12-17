@@ -146,3 +146,64 @@ def test_load_records_the_file_path(tmp_path, project):
     restored = Project.load(path)
 
     assert restored.filePath == path
+
+
+def test_save_load_preserves_painted_colors(tmp_path, project):
+    canvas = project.canvas
+    green = canvas.palette.indexOf((40, 180, 90))
+    canvas.map[3, 3] = green
+    path = tmp_path / "painted.pap"
+
+    project.save(str(path))
+    restored = Project.load(str(path))
+
+    assert restored.canvas.map[3, 3] == green
+    assert np.array_equal(restored.canvas.map, canvas.map)
+
+
+def test_save_load_preserves_a_recolored_palette_entry(tmp_path, project):
+    # Recoloring edits the palette but not canvas.image, which used to be
+    # what got saved - so on reload no pixel matched the new color and
+    # every one of that entry's cells collapsed to index 0.
+    canvas = project.canvas
+    red = canvas.palette.indexOf((220, 40, 40))
+    cells = canvas.map == red
+    canvas.palette.setColor(red, (1, 2, 3))
+    path = tmp_path / "recolored.pap"
+
+    project.save(str(path))
+    restored = Project.load(str(path))
+
+    assert (restored.canvas.map[cells] == red).all()
+    assert restored.canvas.palette[red].color == (1, 2, 3)
+
+
+def test_save_load_keeps_two_entries_with_the_same_color_distinct(tmp_path, project):
+    # Matching pixels by color couldn't tell these apart; the saved color
+    # map can.
+    canvas = project.canvas
+    red = canvas.palette.indexOf((220, 40, 40))
+    green = canvas.palette.indexOf((40, 180, 90))
+    canvas.palette.setColor(green, (220, 40, 40))
+    path = tmp_path / "twins.pap"
+
+    project.save(str(path))
+    restored = Project.load(str(path))
+
+    assert np.array_equal(restored.canvas.map, canvas.map)
+    assert (restored.canvas.map == green).any() and (restored.canvas.map == red).any()
+
+
+def test_load_of_a_file_saved_before_the_color_map_existed_still_works(tmp_path, project):
+    import zipfile
+    path = tmp_path / "new.pap"
+    project.save(str(path))
+    old = tmp_path / "old.pap"
+    with zipfile.ZipFile(path) as src, zipfile.ZipFile(old, "w") as dst:
+        for item in src.infolist():
+            if item.filename != "map.npy":
+                dst.writestr(item, src.read(item.filename))
+
+    restored = Project.load(str(old))
+
+    assert np.array_equal(restored.canvas.map, project.canvas.map)

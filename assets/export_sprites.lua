@@ -101,6 +101,13 @@ local REFERENCES = {
   { src = "mesh popup",       name = "reference/mesh_popup" },
 }
 
+-- Art that only exists drawn into the full mockup, not as a sprite file of
+-- its own: `rect` (x, y, width, height) of the flattened mockup, keeping
+-- only the dark outline pixels (everything else becomes transparent).
+local CROPS = {
+  { src = "plate a pixel ui", name = "controls/swap", rect = {703, 102, 10, 5} },
+}
+
 local function save(image, name)
   local path = app.fs.joinPath(OUT, name .. ".png")
   app.fs.makeAllDirectories(app.fs.filePath(path))
@@ -128,5 +135,22 @@ for _, ref in ipairs(REFERENCES) do
   local image = Image(spr.spec)
   image:drawSprite(spr, 1)
   save(image, ref.name)
+  spr:close()
+end
+
+for _, crop in ipairs(CROPS) do
+  local spr = Sprite{ fromFile = app.fs.joinPath(SRC, crop.src .. ".aseprite") }
+  local flat = Image(spr.width, spr.height, ColorMode.RGB)
+  flat:drawSprite(spr, 1)
+  local x0, y0, w, h = table.unpack(crop.rect)
+  local image = Image(w, h, ColorMode.RGB)
+  for y = 0, h - 1 do
+    for x = 0, w - 1 do
+      local c = flat:getPixel(x0 + x, y0 + y)
+      local pc = app.pixelColor
+      if pc.rgbaR(c) + pc.rgbaG(c) + pc.rgbaB(c) < 150 then image:drawPixel(x, y, c) end
+    end
+  end
+  save(image, crop.name)
   spr:close()
 end

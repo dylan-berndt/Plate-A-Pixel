@@ -19,11 +19,11 @@ class WandTool(FunctionalTool):
             name="wand",
             options={
                 "mode": Options(
-                    "Selection Mode", "dropdown",
+                    "Mode", "dropdown",
                     {"Addition": "add", "Subtraction": "subtract", "Replacement": "replace", "Intersection": "intersect"},
                 ),
                 "contiguous": Options("Contiguous", "checkbox", {"True": True, "False": False}),
-                "diagonal": Options("Use Diagonals", "checkbox", {"True": True, "False": False}),
+                "diagonal": Options("Diagonals", "checkbox", {"True": True, "False": False}),
             },
             selections={"mode": "replace", "contiguous": False, "diagonal": True},
         )

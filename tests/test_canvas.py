@@ -258,3 +258,81 @@ def test_brush_outline_mask_is_circular_not_square_at_larger_radii():
     assert not mask[0, -1]
     assert not mask[-1, 0]
     assert not mask[-1, -1]  # ...is outside the circle
+
+
+# -- region mask / paint operations ---------------------------------------------
+
+def test_region_mask_contiguous_stops_at_the_boundary(canvas):
+    mask = canvas.regionMask((0, 0), contiguous=True, diagonal=False)
+    assert all(mask[pos] for pos in RED_BLOCK)
+    assert not mask[RED_ISLAND]
+    assert mask.sum() == len(RED_BLOCK)
+
+
+def test_region_mask_non_contiguous_is_every_matching_cell(canvas):
+    mask = canvas.regionMask((0, 0), contiguous=False)
+    assert mask[RED_ISLAND]
+    assert mask.sum() == len(RED_BLOCK) + 1
+
+
+def test_region_mask_source_decides_what_matches(canvas):
+    canvas.layers[:] = 1
+    canvas.layers[RED_ISLAND] = 9
+    mask = canvas.regionMask((0, 0), contiguous=False, source=canvas.layers)
+    assert not mask[RED_ISLAND]
+    assert mask.sum() == canvas.map.size - 1
+
+
+def test_bucket_select_still_agrees_with_region_mask(canvas):
+    canvas.bucketSelect((0, 0), contiguous=True, diagonal=False, mode="replace")
+    assert np.array_equal(canvas.selection, canvas.regionMask((0, 0), contiguous=True, diagonal=False))
+
+
+def test_brush_paint_color_stamps_exactly_the_brush_select_circle(canvas):
+    green = canvas.palette.indexOf((40, 180, 90))
+    before = canvas.map.copy()
+    canvas.brushPaintColor((3, 3), 2, green)
+
+    mask, top, left = canvas.brushOutlineMask((3, 3), 2)
+    changed = canvas.map != before
+    assert changed.sum() == mask.sum()
+    assert (canvas.map[top:top + mask.shape[0], left:left + mask.shape[1]][mask] == green).all()
+
+
+def test_brush_paint_clips_at_the_canvas_edge(canvas):
+    canvas.brushPaintLayer((0, 0), 3, 5)  # radius reaches off the top-left corner
+    assert canvas.layers[0, 0] == 5
+    assert (canvas.layers == 5).sum() < 3 * 3 * 4  # clipped, not wrapped
+
+
+def test_brush_paint_does_not_touch_the_selection(canvas):
+    canvas.brushPaintColor((3, 3), 2, 0)
+    canvas.brushPaintLayer((3, 3), 2, 4)
+    assert not canvas.selection.any()
+
+
+def test_bucket_paint_layer_and_color_use_the_same_region(canvas):
+    canvas.bucketPaintLayer((0, 0), 6, contiguous=True, diagonal=False)
+    assert (canvas.layers == 6).sum() == len(RED_BLOCK)
+    canvas.bucketPaintColor((0, 0), 0, contiguous=True, diagonal=False)
+    assert all(canvas.map[pos] == 0 for pos in RED_BLOCK)
+
+
+def test_render_image_reflects_painting_and_recoloring(canvas):
+    green = canvas.palette.indexOf((40, 180, 90))
+    canvas.map[0, 0] = green
+    canvas.palette.setColor(green, (1, 2, 3))
+
+    rendered = canvas.renderImage()
+
+    assert rendered.shape == canvas.image.shape
+    assert rendered.dtype == np.uint8
+    assert tuple(rendered[0, 0]) == (1, 2, 3)
+    assert tuple(canvas.image[0, 0]) != (1, 2, 3)  # `image` is import-time only
+
+
+def test_an_explicit_color_map_is_used_instead_of_matching_pixels(pixel_art_image):
+    reference = Canvas(pixel_art_image)
+    forced = np.zeros_like(reference.map)
+    restored = Canvas(reference.image, scale=reference.scale, palette=reference.palette, colorMap=forced)
+    assert np.array_equal(restored.map, forced)

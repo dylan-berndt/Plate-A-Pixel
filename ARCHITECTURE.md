@@ -23,16 +23,25 @@ when to redraw. It never calls into `utils/data/` directly.
 
 ## Domain layer (`utils/data/`)
 
-- **`Canvas`** (`canvas.py`) — `image` (scale-reduced RGB array), `map`
-  (per-pixel palette index), `layers` (per-pixel height, `-1` = empty),
-  `selection` (bool mask), `palette` (a `Palette`). Selection ops:
-  `bucketSelect` (contiguous or not, from a clicked position, with an
-  optional `source` array to test against - see `WandTool.onPress` for
-  why the layer canvas passes `layers` instead of the default `map`),
-  `brushSelect` (every cell within a radius, color-blind).
-  `transformSelection(delta)` raises/lowers the current selection's
-  height. `selectAll`/`deselectAll`/`invertSelection` are whole-canvas,
-  no position needed.
+- **`Canvas`** (`canvas.py`) — `image` (scale-reduced RGB array, **import-
+  time only**: it goes stale the moment a pixel is painted or a palette
+  entry recolored - use `renderImage()` for the current picture), `map`
+  (per-pixel palette index - the live source of truth for color),
+  `layers` (per-pixel height, `-1` = empty; anything below 1 is empty),
+  `selection` (bool mask), `palette` (a `Palette`). Every bucket-style
+  operation is built on `regionMask(position, contiguous, diagonal,
+  source)` - the cells matching the one at `position` in `source` (`map`
+  by default; the layer canvas passes `layers` - see `WandTool.onPress`
+  for why): `bucketSelect` feeds it to the selection, `bucketPaintColor`
+  assigns a palette index to it, `bucketPaintLayer` a height. Brush
+  operations share one circle (`_circleMask`, strictly `<` radius):
+  `brushSelect` selects it, `brushPaintColor`/`brushPaintLayer` stamp a
+  palette index/height into it (a layer below 1 erases),
+  `brushOutlineMask` is what the hover preview traces. The paint
+  operations never touch `selection`. `transformSelection(delta)`
+  raises/lowers the current selection's height.
+  `selectAll`/`deselectAll`/`invertSelection` are whole-canvas, no
+  position needed.
 
   When `__init__` auto-detects a fresh palette from the image's own
   unique colors (the `palette=None` path - a brand-new import, not
@@ -103,11 +112,16 @@ when to redraw. It never calls into `utils/data/` directly.
   `bulgeSize`) + `filePath` (where it was last loaded from/saved to,
   `None` if never saved) + `name`.
   - `Project.save(filePath)` / `Project.load(filePath)` round-trip a
-    single `*.pap` zip bundle: `image.png` (the reduced image),
-    `layers.npy`, and `project.json` (palette colors/names, view
-    settings, format version). Reloading reconstructs `Canvas` by
-    matching pixels against the *saved* palette order, not by re-deriving
-    it from the image, so a later recolor can't desync a reload.
+    single `*.pap` zip bundle: `image.png` (the *rendered* picture -
+    `Canvas.renderImage()`, not the stale import-time `image`),
+    `map.npy` (the per-pixel palette index), `layers.npy`, and
+    `project.json` (palette colors/names, view settings, format
+    version). `Project.load` hands `map.npy` straight to `Canvas`
+    (`colorMap=`) rather than matching `image.png`'s pixels against the
+    palette: matching can't tell two entries of the same color apart,
+    which painting and recoloring make possible. A file from before
+    `map.npy` existed (it's an optional member, so `FORMAT_VERSION` is
+    still 1) falls back to matching.
     Selection, undo history, and any in-progress tool state are
     intentionally not part of the format — a reload always starts clean.
     `save` also renames the project to match `filePath` (filename minus
@@ -174,12 +188,22 @@ when to redraw. It never calls into `utils/data/` directly.
 
 ## Tool layer (`utils/tools/`)
 
-**Tools are selection-only.** Every tool that exists changes
-`canvas.selection`; nothing about *height* goes through a tool — raising
-or lowering the current selection is a separate part of the interface
-(the layer-height stepper in `utils/ui/toolRail.py`) that calls
-`CanvasController.transformSelectionLayer` directly. Don't add a "height
-tool" without revisiting this.
+**Tools are a 3x3 of modality by action.** Three modalities - *color*,
+*layer* (height) and *selection* - each with a brush and a bucket, plus
+an eyedropper for color and layer (a selection eyedropper has no
+meaning). The selection tools change `canvas.selection`; the color tools
+change `canvas.map`; the layer tools change `canvas.layers`. (This used
+to read "tools are selection-only"; the paint tools reverse that, and the
+layer-height stepper in `utils/ui/toolRail.py` is now the odd one out:
+it *raises/lowers the current selection* by a delta through
+`CanvasController.transformSelectionLayer`, while the layer tools draw an
+absolute layer number.)
+
+| | brush | bucket | eyedropper |
+|---|---|---|---|
+| color | `brushColor` | `bucketColor` | `eyedropperColor` |
+| layer | `brushLayer` | `bucketLayer` | `eyedropperLayer` |
+| selection | `brushSelect` | `wand` | - |
 
 - **`Tool`** (`tool.py`) — pure state: `name`, `options` (a schema of
   `Options(label, type, choices)` describing what's configurable), and
@@ -223,6 +247,43 @@ tool" without revisiting this.
   `useLayers` - `Canvas.brushSelect` is a pure radius stamp with no
   color/height test at all, so it already means the same thing on either
   canvas.
+- **The paint tools** (`paintTools.py`) — `BrushColorTool`/`BrushLayerTool`
+  stamp the same circle `BrushSelectTool` selects (so the hover preview is
+  exact), and on a drag stamp along the *line* from the previous position
+  (`_cellsBetween`) - mouse-move events are sparse and a fast stroke would
+  otherwise leave gaps. `BucketColorTool`/`BucketLayerTool` fill
+  `Canvas.regionMask`'s region, with options `contiguous` (default on)
+  and `diagonal`; like `WandTool`, *what matches* follows the pane clicked
+  (`useLayers`), independent of what's being painted - so a layer bucket
+  on the color canvas gives a whole colored shape a height, and a color
+  bucket on the layer canvas colors a whole height. Every paint edit runs
+  in `editing(affectsMesh=True)`: color decides which component a cell
+  belongs to and layer is its height. The eyedroppers write to the shared
+  `PaintState` instead of the project.
+- **`PaintState`** (`paintState.py`) — the ink the paint tools use: a
+  primary palette `color` *index* (left click), a `secondaryColor` (right
+  click), and a `layer` number (0 = empty, so a layer brush at 0
+  erases). There is no secondary layer. One per app, owned by `ToolController`, shared by
+  every paint tool (brushes/buckets read it, eyedroppers write it).
+  `color` is an index into whichever project is active - palettes never
+  gain or lose entries, so it stays meaningful per project - but it can
+  exceed a smaller project's palette after a tab switch, so tools go
+  through `colorFor(palette, secondary=False)` (clamps) rather than
+  reading it raw.
+- **Tool flags** — class attributes on `Tool` that let views treat tools
+  generically: `paintInputs` (`"color"`/`"layer"` - which `PaintState`
+  values the tool uses), `brushPreview` (trace the `size` circle under the pointer;
+  `CanvasArea` no longer special-cases `brushSelect`), and `editsProject`
+  (`False` for eyedroppers: `ToolController.press` then opens no undo
+  gesture, so sampling never dirties a project or costs an undo step),
+  and `supportsSecondary` (a right-click gesture means something -
+  true for the three color tools only: brush/bucket paint the secondary
+  color, the eyedropper loads it). `ToolController.press(...,
+  secondary=True)` returns `False` and starts nothing for any other tool,
+  and only a supporting tool is ever handed the `secondary=` keyword, so
+  the other tools' handler signatures are unchanged. `CanvasArea` records
+  which button started a gesture, routes its drag/release as that button,
+  and ignores the other button until it ends.
 - **`ToolRegistry`** — the list of available tools and which is active;
   what a tool rail/options bar bind to. `setActiveTool(name)` raises on
   an unknown name.
@@ -232,8 +293,12 @@ Explicitly not built (skip unless asked): palette-swatch-click-to-select
 of a given color from a clicked position - a swatch-click variant would
 need something equivalent driven by a color instead of a position; there
 used to be a `Canvas.wandSelect(color)` for exactly that, removed since
-nothing called it), a radius-based *height* brush (no domain support for
-that), palette drag-reordering (`Canvas.map`'s indices are tied to
+nothing called it), a selection eyedropper (nothing to sample), painting
+*restricted to the selection* (the paint tools ignore `canvas.selection`),
+a secondary *layer*, right-click behavior for the layer and selection
+tools, the drawn design's primary/secondary swatch pair (palette rows
+carry a plain "1"/"2" marker for now),
+palette drag-reordering (`Canvas.map`'s indices are tied to
 palette order — reordering would need new domain support to remap them;
 decided not needed for now).
 
@@ -262,7 +327,7 @@ save/dirty tracking - not a second command surface competing with
   repeating pushUndo-then-emit by hand.
 
 **Undo/redo** is a plain stack of whole-`Project`-state snapshots
-(`layers`, `selection`, `palette`, `viewSettings`) — not a command
+(`layers`, `map`, `selection`, `palette`, `viewSettings`) — not a command
 pattern with a bespoke inverse per operation; there isn't enough state in
 a `Project` to justify one. `undo()`/`redo()` pop a snapshot and restore
 it wholesale, then re-emit every signal rather than tracking what
@@ -340,6 +405,11 @@ hands each handler that project's `canvasController` — not the
 the tool layer above). `useLayers` (set by `CanvasArea` depending on
 which pane sent the event) just rides along unchanged to the tool.
 
+It also owns the one `PaintState` (see the tool layer) and re-announces
+its changes as `paintStateChanged`. `press` only opens the undo gesture
+when the active tool's `editsProject` is true - an eyedropper click must
+not push a snapshot or mark the project dirty.
+
 ### `KeymapController` — the user's keybinds, as live `QAction`s
 
 Owns `Preferences` (`utils/data/preferences.py`) and one `QAction` per
@@ -403,14 +473,19 @@ here calls into `utils/data/` directly (the one exception is `Vector2`,
 `canvasElement.py`'s own screen-space pan/zoom helper - a UI-layer
 concern, not domain state).
 
+- **`utils/ui/fonts.py`** — loads the bundled pixel font (Vidae,
+  `assets/fonts/`, OFL - a copy with corrected line metrics, see the
+  README there) and sets it app-wide with antialiasing off. It's only
+  crisp at multiples of 10px, so the size lives in `Theme.fontSize` (20)
+  and widgets don't set their own.
 - **`utils/ui/base.py`** — `Theme`: the app's colors/fonts/chrome metrics
   as one dataclass (lifted from `design/ui-mockup.html`'s draft palette),
   so retheming is one object instead of a grep across widgets. Every
   composite widget below takes a `Theme` instead of hardcoding colors.
 - **`utils/ui/elements.py`** — the shared widget primitives everything
   else is built from (`Text`/`SectionLabel`/`MonoText`, `Button`/
-  `IconButton`/`PillToggle`, `Slider`/`Stepper`/`Dropdown`/
-  `SegmentedControl`, `PaletteRow`, `Tab`/`TabBar`, `ViewModeTabs` (the
+  `GlyphButton`, `Slider`/`Stepper`/`NumberField`/`Dropdown`/
+  `SegmentedControl`, `PopupWindow`, `Tab`/`TabBar`, `ViewModeTabs` (the
   Canvas/Layer/Mesh work-area switcher - squared tops, rounded bottoms,
   each button sized to its own label rather than a shared fixed size, so
   "Canvas"/"Mesh" aren't clipped to fit whatever "2D"/"3D" needed; not
@@ -419,16 +494,43 @@ concern, not domain state).
   `buildOptionWidget` - which turns a `Tool.Options` schema entry into a
   live widget generically, so a new tool option never needs hand-written
   UI). No project- or controller-specific logic lives here.
+- **`utils/ui/sprites.py`** — `sprite("tools/brush_color", scale)` loads a
+  PNG from `assets/sprites/` (exported from `assets/work/*.aseprite` by
+  `assets/export_sprites.lua`, whose manifest says which layer is which
+  variant). `STANDARD_SCALE` (2) is the one art-to-screen scale.
+- **Shared drawn pieces** (`elements.py`, `nineSlice.py`) — use these
+  rather than styling a control by hand:
+  - `paintBubble` — the bubble art at any size, cream or selected-blue,
+    with sides that can join a neighbour. `BubbleButton` (text buttons,
+    stepper -/+), `SegmentedControl` (joined BubbleButtons),
+    `BubbleLineEdit` and `Dropdown` all draw with it.
+  - `SpriteButton` — a button that is just a sprite (undo/redo);
+    `ToolTileButton` adds the tool rail's tile, shadow and active corners.
+  - `TextButton` — flat text (or a sprite) with a short brown underline
+    and optional "|": Edit..., the layer +/-, the colour swap.
+  - `PopupWindow` — a floating window drawn like the mockup's popups:
+    dark title bar with a close X (drag to move), content in `.body`.
+  - `NumberField` — a typed number in a bubble; Enter/leaving the field
+    or a mouse-wheel notch calls `onChange(value)`.
+  - `Panel` — flat fill plus black lines on chosen sides: the rail,
+    options bar, tab strip, tabs, column headers and right pane.
+  - `TickToggle`, `ColorSwatch`, `SectionLabel(divider=True)` (the "|"),
+    `labelled("Mode", widget)`.
 - **`utils/ui/menuBar.py`, `toolRail.py`, `toolOptionsBar.py`,
-  `paletteRail.py`, `meshSettingsPanel.py`, `statusBar.py`,
+  `paletteRail.py`, `meshSettingsWindow.py`, `statusBar.py`,
   `settingsWindow.py`** — the concrete panels `AppWindow` assembles:
-  File/Edit/View menu (`MenuBar`), tool selector (`ToolRail`), the active
-  tool's own options plus Undo/Redo (`ToolOptionsBar`), the palette list
-  (`PaletteRail`), the Solid/Hollow + margin + structural-geometry +
-  export-scale card (`MeshSettingsPanel`), the bottom status strip
-  (`StatusBar`), and the Settings window (`SettingsWindow`, below). Each
-  of the first six binds to a `ProjectController` (`bindProject`) and
-  redraws off its signals; none of them touch `utils/data/` directly.
+  File/Edit/View/Mesh menu (`MenuBar`), tool selector (`ToolRail`), the
+  active tool's own options plus Undo/Redo (`ToolOptionsBar`), the
+  palette column (`PaletteRail`: swatch grid - left click primary, right
+  click secondary - Edit... for the primary color in an `EditColorWindow`
+  popup, the primary/secondary swatches with swap, and the layer number
+  the layer tools draw with, all through the shared `PaintState`), the
+  Mesh Settings popup (`MeshSettingsWindow`, opened from Mesh > Mesh
+  Settings...: Solid, base margin, cell size, structural geometry), the
+  bottom status strip (`StatusBar`), and the Settings window
+  (`SettingsWindow`, below). The ones showing project state bind to a
+  `ProjectController` (`bindProject`) and redraw off its signals; none of
+  them touch `utils/data/` directly.
   `MenuBar`'s Edit menu adds `KeymapController.actions["selectAll"]` /
   `["deselectAll"]` / `["invertSelection"]` directly (not its own
   actions with a copied shortcut - see `KeymapController` above for why
@@ -450,16 +552,16 @@ concern, not domain state).
   that, shows a `QMessageBox` naming the command that already has it,
   and puts its `QKeySequenceEdit` back to whatever's still actually
   bound.
-  `MeshSettingsPanel`'s numeric fields (margin, cell width/height,
+  `MeshSettingsWindow`'s numeric fields (margin, cell width/height,
   tube margin, wall thickness, bulge size) debounce their own
   `CanvasController` calls (`_debounce`/`DEBOUNCE_MS`, separate from
   `ProjectController.MESH_DEBOUNCE_MS` - that one only delays when a
   queued rebuild actually starts computing, not how many undo snapshots
-  and rebuild requests get queued getting there): a stepper's +/- update
-  the local value and its own displayed text immediately, but the
-  controller call - which pushes an undo snapshot - only fires once
-  `DEBOUNCE_MS` has passed with no further click on that field, so
-  mashing a stepper doesn't cost one undo entry per click. A pending
+  and rebuild requests get queued getting there): a field shows its new
+  value immediately, but the controller call - which pushes an undo
+  snapshot - only fires once `DEBOUNCE_MS` has passed with no further
+  change to that field, so spinning the mouse wheel over it doesn't cost
+  one undo entry per notch. A pending
   edit is flushed (fired immediately), not dropped, if `bindProject`
   switches to a different project before its timer elapses.
 - **`utils/ui/appWindow.py`** — `AppWindow`: assembles all of the above
@@ -488,7 +590,7 @@ concern, not domain state).
 
   The work area itself is a `QStackedLayout` of three pages - "Canvas"
   (the color canvas), "Layer" (the layer canvas), "Mesh" (the mesh view)
-  - with a `ViewModeTabs` (`elements.py`) floated over its top-left
+  - with a `ViewModeTabs` (`elements.py`) floated over its top-right
   corner (`move()` + `Qt.WA_AlwaysStackOnTop` + `raise_()`) so the tabs
   and mesh view genuinely share screen area, rather than a separate
   layout row above the stack. Overlapping a `QOpenGLWidget` (the mesh

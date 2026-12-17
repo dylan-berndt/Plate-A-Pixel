@@ -4,7 +4,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtGui import QKeySequence
 
 from .base import Theme
-from .elements import SectionLabel, NineSliceButton
+from .elements import SectionLabel, BubbleButton
 from ..data.preferences import COMMANDS, KeybindConflictError
 
 
@@ -44,7 +44,7 @@ class KeybindRow(QWidget):
         self._edit.editingFinished.connect(self._onEdited)
         layout.addWidget(self._edit)
 
-        resetButton = NineSliceButton("Reset", onClick=self._onReset, theme=theme)
+        resetButton = BubbleButton("Reset", onClick=self._onReset, theme=theme)
         layout.addWidget(resetButton)
 
     def _onEdited(self):
@@ -114,6 +114,6 @@ class SettingsWindow(QDialog):
         closeRow = QHBoxLayout()
         closeRow.setContentsMargins(12, 8, 12, 12)
         closeRow.addStretch(1)
-        closeButton = NineSliceButton("Close", onClick=self.accept, theme=theme)
+        closeButton = BubbleButton("Close", onClick=self.accept, theme=theme)
         closeRow.addWidget(closeButton)
         layout.addLayout(closeRow)

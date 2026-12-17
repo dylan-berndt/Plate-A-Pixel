@@ -555,3 +555,93 @@ def test_leaving_the_widget_clears_the_preview(appController, canvasArea):
     QCoreApplication.sendEvent(canvasArea, QEvent(QEvent.Leave))
 
     assert canvasArea.artist._brushPreview is None
+
+
+# -- right click = secondary --------------------------------------------------
+
+@pytest.fixture
+def paintArea(canvasArea):
+    # The shared fixture never lays the artist out, so every point would
+    # map to the same cell - these tests need real hit-testing.
+    canvasArea.layout().activate()
+    canvasArea.artist.resize(120, 120)
+    return canvasArea
+
+
+def _cellAt(area, x, y):
+    return area.artist.mouseToCanvas(QPointF(x, y))
+
+
+def _mouse(widget, kind, x, y, button, buttons):
+    pos = QPointF(x, y)
+    QCoreApplication.sendEvent(widget, QMouseEvent(kind, pos, pos, button, buttons, Qt.NoModifier))
+
+
+def test_right_click_paints_the_secondary_color_and_left_the_primary(appController, paintArea):
+    canvas = appController.activeController.project.canvas
+    tc = appController.toolController
+    green, red = canvas.palette.indexOf((40, 180, 90)), canvas.palette.indexOf((220, 40, 40))
+    tc.paintState.setColor(green)
+    tc.paintState.setSecondaryColor(red)
+    tc.setActiveTool("brushColor")
+    leftCell, rightCell = _cellAt(paintArea, 20, 60), _cellAt(paintArea, 100, 60)
+    assert leftCell != rightCell
+
+    _mouse(paintArea, QEvent.MouseButtonPress, 20, 60, Qt.LeftButton, Qt.LeftButton)
+    _mouse(paintArea, QEvent.MouseButtonRelease, 20, 60, Qt.LeftButton, Qt.NoButton)
+    _mouse(paintArea, QEvent.MouseButtonPress, 100, 60, Qt.RightButton, Qt.RightButton)
+    _mouse(paintArea, QEvent.MouseButtonRelease, 100, 60, Qt.RightButton, Qt.NoButton)
+
+    assert canvas.map[leftCell] == green
+    assert canvas.map[rightCell] == red
+
+
+def test_right_click_drag_keeps_painting_the_secondary_color(appController, paintArea):
+    canvas = appController.activeController.project.canvas
+    tc = appController.toolController
+    green, red = canvas.palette.indexOf((40, 180, 90)), canvas.palette.indexOf((220, 40, 40))
+    tc.paintState.setColor(green)
+    tc.paintState.setSecondaryColor(red)
+    tc.setActiveTool("brushColor")
+
+    _mouse(paintArea, QEvent.MouseButtonPress, 20, 60, Qt.RightButton, Qt.RightButton)
+    _mouse(paintArea, QEvent.MouseMove, 60, 60, Qt.NoButton, Qt.RightButton)
+    _mouse(paintArea, QEvent.MouseMove, 100, 60, Qt.NoButton, Qt.RightButton)
+    _mouse(paintArea, QEvent.MouseButtonRelease, 100, 60, Qt.RightButton, Qt.NoButton)
+
+    assert canvas.map[_cellAt(paintArea, 60, 60)] == red
+    assert canvas.map[_cellAt(paintArea, 100, 60)] == red
+    assert (canvas.map == green).sum() == 2  # only the two green cells the image started with
+
+
+def test_the_other_button_is_ignored_mid_gesture(appController, paintArea):
+    canvas = appController.activeController.project.canvas
+    tc = appController.toolController
+    red = canvas.palette.indexOf((220, 40, 40))
+    green = canvas.palette.indexOf((40, 180, 90))
+    tc.paintState.setColor(green)
+    tc.paintState.setSecondaryColor(red)
+    tc.setActiveTool("brushColor")
+    other = _cellAt(paintArea, 100, 20)
+    before = int(canvas.map[other])
+
+    _mouse(paintArea, QEvent.MouseButtonPress, 20, 60, Qt.LeftButton, Qt.LeftButton)
+    _mouse(paintArea, QEvent.MouseButtonPress, 100, 20, Qt.RightButton, Qt.LeftButton | Qt.RightButton)
+    _mouse(paintArea, QEvent.MouseButtonRelease, 100, 20, Qt.RightButton, Qt.LeftButton)
+    assert canvas.map[other] == before  # the right press never became a gesture
+    _mouse(paintArea, QEvent.MouseButtonRelease, 20, 60, Qt.LeftButton, Qt.NoButton)
+
+    assert not paintArea._toolGestureActive
+    assert len(appController.activeController._undoStack) == 1
+
+
+def test_right_click_does_nothing_for_a_tool_without_secondary(appController, paintArea):
+    controller = appController.activeController
+    appController.toolController.setActiveTool("wand")
+
+    _mouse(paintArea, QEvent.MouseButtonPress, 20, 60, Qt.RightButton, Qt.RightButton)
+    _mouse(paintArea, QEvent.MouseButtonRelease, 20, 60, Qt.RightButton, Qt.NoButton)
+
+    assert not controller.project.canvas.selection.any()
+    assert not controller.canUndo
+    assert not paintArea._toolGestureActive

@@ -8,13 +8,15 @@ class BrushSelectTool(FunctionalTool):
     is a pure radius stamp with no color/height test at all, so it
     already means the same thing on the color and layer canvases."""
 
+    brushPreview = True
+
     def __init__(self):
         super().__init__(
             name="brushSelect",
             options={
                 "size": Options("Brush Size", "slider", {"Minimum": 1, "Maximum": 35}),
                 "mode": Options(
-                    "Selection Mode", "dropdown",
+                    "Mode", "dropdown",
                     {"Addition": "add", "Subtraction": "subtract", "Replacement": "replace", "Intersection": "intersect"},
                 ),
             },

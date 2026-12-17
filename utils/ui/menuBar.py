@@ -1,42 +1,25 @@
 from PySide6.QtWidgets import QMenuBar, QMenu, QFileDialog
-from PySide6.QtGui import QAction, QKeySequence, QPainter
+from PySide6.QtGui import QAction, QColor, QKeySequence, QPainter
 from PySide6.QtCore import Signal, Qt
 
 from .base import Theme
-from .nineSlice import sharedNineSlice, STANDARD_SCALE
+from .sprites import STANDARD_SCALE
 
 
 class ThemedMenu(QMenu):
-    """A File/Edit/View dropdown, bordered with the app's nine-slice art
-    instead of QSS's border. contentsMargins reserves exactly the
-    border's own thickness so items lay out inside it rather than under
-    it; QMenu's native painting (background fill from QSS, item
-    highlighting, checkmarks, submenu arrows) still does everything else -
-    this only adds the border art on top, which is safe precisely because
-    the interior it would otherwise paint over (NineSlice.paint's center
-    tile) is fully transparent in slice.png, so it's a no-op there."""
+    """A File/Edit/View dropdown in the app's colors."""
 
     def __init__(self, title: str, theme: Theme, parent=None):
         super().__init__(title, parent)
-        self._nineSlice = sharedNineSlice()
-        t = self._nineSlice.borderThickness(STANDARD_SCALE)
-        self.setContentsMargins(t, t, t, t)
         self.setStyleSheet(f"""
-            QMenu {{ background: {theme.paper}; color: {theme.ink}; border: none; }}
+            QMenu {{ background: {theme.paper}; color: {theme.ink}; border: {theme.borderWidth}px solid {theme.ink}; }}
             QMenu::item {{ padding: 5px 20px; }}
             QMenu::item:selected {{ background: {theme.clay200}; }}
         """)
 
-    def paintEvent(self, event):
-        super().paintEvent(event)
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing, False)
-        self._nineSlice.paint(painter, self.rect(), STANDARD_SCALE)
-        painter.end()
-
 
 class MenuBar(QMenuBar):
-    """File/Edit/View. Every File action that mutates project state routes
+    """File/Edit/View/Mesh. Every File action that mutates project state routes
     through AppController so it stays on the same undo/dirty/mesh
     pipeline as everything else - this class never touches a Project or
     Canvas directly.
@@ -63,12 +46,14 @@ class MenuBar(QMenuBar):
 
     exportRequested = Signal()
     settingsRequested = Signal()
+    meshSettingsRequested = Signal()
     closeActiveTabRequested = Signal()
 
     def __init__(self, appController, theme: Theme = None, **kwargs):
         super().__init__(**kwargs)
         self._appController = appController
         theme = theme or Theme()
+        self._dividerColor = QColor(theme.paper)
 
         # The mockup's top bar is the darkest brown in the app - distinct
         # from the lighter clay-800 tab strip directly below it (see
@@ -76,8 +61,8 @@ class MenuBar(QMenuBar):
         # since the app-wide QWidget{background:...} rule (see Theme.
         # stylesheet) is light and would otherwise cascade here too.
         self.setStyleSheet(f"""
-            QMenuBar {{ background: {theme.clay950}; color: {theme.paper}; padding: 2px 6px; }}
-            QMenuBar::item {{ background: transparent; padding: 4px 10px; }}
+            QMenuBar {{ background: {theme.clay950}; color: {theme.paper}; padding: 0 4px; }}
+            QMenuBar::item {{ background: transparent; padding: 2px 10px 0 10px; }}
             QMenuBar::item:selected {{ background: rgba(255, 255, 255, 0.12); }}
         """)
 
@@ -124,6 +109,21 @@ class MenuBar(QMenuBar):
 
         self._viewMenu = ThemedMenu("View", theme, self)
         self.addMenu(self._viewMenu)
+
+        meshMenu = ThemedMenu("Mesh", theme, self)
+        self.addMenu(meshMenu)
+        meshMenu.addAction("Mesh Settings...").triggered.connect(self.meshSettingsRequested.emit)
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        # The drawn "|" between menu names.
+        painter = QPainter(self)
+        for action in self.actions()[:-1]:
+            rect = self.actionGeometry(action)
+            painter.fillRect(
+                rect.right(), rect.center().y() - 4, STANDARD_SCALE, 5 * STANDARD_SCALE, self._dividerColor,
+            )
+        painter.end()
 
     def viewMenu(self):
         """Lets a later-built widget (the canvas view, in particular) add

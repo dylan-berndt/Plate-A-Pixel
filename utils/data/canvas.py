@@ -1,3 +1,5 @@
+from collections import deque
+
 import numpy as np
 from PIL import Image
 from PySide6.QtWidgets import QFileDialog
@@ -7,7 +9,8 @@ from .colorNaming import autoNamesForUnnamed
 
 
 class Canvas:
-    def __init__(self, image: np.array, scale: int = None, palette: Palette = None, layers: np.array = None):
+    def __init__(self, image: np.array, scale: int = None, palette: Palette = None, layers: np.array = None,
+                 colorMap: np.array = None):
         """Builds a Canvas from a raw image by default (auto-detecting scale
         and the palette from the image's own unique colors, each entry
         auto-named right away via colorNaming.autoNamesForUnnamed - see
@@ -18,7 +21,15 @@ class Canvas:
         pixels against the saved palette's own color order rather than
         re-deriving it, so a later recolor can't desync a reload from what
         was actually saved; a loaded palette's names (however they got set)
-        are left exactly as saved, not re-run through auto-naming."""
+        are left exactly as saved, not re-run through auto-naming.
+
+        `colorMap` (also Project.load's) is the saved per-pixel palette
+        index, used as-is instead of being re-derived by matching `image`
+        against the palette's colors. Re-deriving is lossy the moment the
+        painting tools exist: two palette entries can end up the same RGB
+        (so a pixel's index can't be recovered from its color), and
+        `image` itself is only the import-time picture - see `map`
+        below."""
         if scale is None:
             self.image, self.scale = Canvas.detectScale(image)
         else:
@@ -31,11 +42,19 @@ class Canvas:
                 palette.rename(index, name)
         self.palette = palette
 
+        # `map` is the live source of truth for which palette entry every
+        # pixel uses; `image` is only the array this Canvas was built from
+        # (shape reference + palette detection) and goes stale as soon as
+        # a pixel is painted or a palette entry recolored - anything that
+        # needs the current picture uses renderImage() instead.
         layerShape = self.image.shape[:-1]
-        self.map = np.zeros(layerShape, dtype=np.int32)
-        for c, color in enumerate(self.palette.colors):
-            mask = np.all(self.image == color, axis=-1)
-            self.map[mask] = c
+        if colorMap is not None:
+            self.map = np.array(colorMap, dtype=np.int32)
+        else:
+            self.map = np.zeros(layerShape, dtype=np.int32)
+            for c, color in enumerate(self.palette.colors):
+                mask = np.all(self.image == color, axis=-1)
+                self.map[mask] = c
 
         self.baseColor = None
         # -1 means "no pixel placed here yet" (empty space); valid printed
@@ -130,35 +149,46 @@ class Canvas:
         else:
             raise NotImplementedError("You Goober")
 
-    def bucketSelect(self, position, contiguous=True, diagonal=False, mode="replace", source=None):
-        """`source` is the per-pixel array read for the "does this match"
-        test - `self.map` (color) by default, but the layer canvas passes
-        `self.layers` instead so a click there groups by assigned height
-        rather than color (see WandTool.onPress). Same shape as `self.map`
-        either way, so everything below is unchanged by which one it is."""
+    def regionMask(self, position, contiguous=True, diagonal=False, source=None):
+        """Boolean mask of every cell that "matches" the one at `position`
+        in `source` (`self.map` - color - by default; the layer canvas
+        passes `self.layers` so matching means same height instead - see
+        WandTool.onPress). `contiguous=False` is simply every cell equal
+        to that value anywhere; `contiguous=True` is only the connected
+        run containing `position` (4- or 8-connected per `diagonal`).
+        Shared by every bucket-style tool - select, color fill, layer fill
+        - which differ only in what they do with the mask."""
         source = self.map if source is None else source
         value = source[position]
 
         if not contiguous:
-            newSelection = source == value
-            self.alterSelection(newSelection, mode)
-            return
+            return source == value
 
-        newSelection = np.zeros_like(self.map, dtype=np.bool)
-        newSelection[position] = 1
-        queue = [position]
+        mask = np.zeros_like(self.map, dtype=np.bool)
+        mask[position] = 1
+        queue = deque([position])
 
         while queue:
-            check = self.validNeighbors(queue[0], diagonal)
-
-            for pos in check:
-                if source[pos] == value and not newSelection[pos]:
-                    newSelection[pos] = 1
+            for pos in self.validNeighbors(queue.popleft(), diagonal):
+                if source[pos] == value and not mask[pos]:
+                    mask[pos] = 1
                     queue.append(pos)
 
-            queue = queue[1:]
+        return mask
 
-        self.alterSelection(newSelection, mode)
+    def bucketSelect(self, position, contiguous=True, diagonal=False, mode="replace", source=None):
+        """`source` is the per-pixel array read for the "does this match"
+        test - see regionMask."""
+        self.alterSelection(self.regionMask(position, contiguous, diagonal, source), mode)
+
+    def bucketPaintColor(self, position, colorIndex, contiguous=True, diagonal=False, source=None):
+        """Paint-bucket: every cell regionMask() picks out becomes
+        `colorIndex`."""
+        self.map[self.regionMask(position, contiguous, diagonal, source)] = colorIndex
+
+    def bucketPaintLayer(self, position, layer, contiguous=True, diagonal=False, source=None):
+        """Same, but assigns height `layer` instead of a color."""
+        self.layers[self.regionMask(position, contiguous, diagonal, source)] = layer
 
     def _circleMask(self, position, radius):
         """Local boolean mask of every cell strictly within `radius`
@@ -196,6 +226,24 @@ class Canvas:
         newSelection = np.zeros_like(self.map, dtype=np.bool)
         newSelection[top:top + mask.shape[0], left:left + mask.shape[1]] = mask
         self.alterSelection(newSelection, mode)
+
+    def brushPaintColor(self, position, radius, colorIndex):
+        """Stamps `colorIndex` onto every cell brushSelect would select
+        (same circle - see _circleMask) without touching the selection."""
+        mask, top, left = self._circleMask(position, radius)
+        self.map[top:top + mask.shape[0], left:left + mask.shape[1]][mask] = colorIndex
+
+    def brushPaintLayer(self, position, radius, layer):
+        """Same stamp, assigning height `layer`. A `layer` below 1 is
+        "no pixel here" (see `layers`), so this doubles as the eraser."""
+        mask, top, left = self._circleMask(position, radius)
+        self.layers[top:top + mask.shape[0], left:left + mask.shape[1]][mask] = layer
+
+    def renderImage(self):
+        """The current picture - every cell's palette color - as an
+        (H, W, 3) uint8 array. Unlike `image`, this reflects painting and
+        recoloring; it's what Project.save writes."""
+        return self.palette.colors[self.map]
 
     def brushOutlineMask(self, position, radius):
         """Exactly the shape brushSelect above would stamp, without

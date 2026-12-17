@@ -39,10 +39,7 @@ class Theme:
     (clay950) still reads as a shade lighter than actual text/border ink,
     matching the original palette's own relationship between the two.
 
-    Font families are requested by name only (no bundled font files) -
-    Qt falls back to a system font automatically when a named family isn't
-    installed, so these are a best-effort match to the mockup rather than
-    a hard dependency."""
+    The font is bundled (assets/fonts/) and loaded by fonts.applyAppStyle."""
 
     # -- clay palette (darkest to lightest), plus paper/ink/glaze accents --
     # See the class docstring above for where each of these actually came
@@ -50,8 +47,15 @@ class Theme:
     # hand-picked clay300/clay200/clay100 - see there for why).
     clay950: str = "#2c1e31"
     clay800: str = "#4d3533"
+    clay700: str = "#6e4c30"  # drawn UI: panel headers, inactive document tabs
     clay600: str = "#94493a"
     clay500: str = "#a26d3f"
+    # The drawn UI's panel color (assets/sprites/reference/ui_mockup.png):
+    # sits between clay500 and clay300, so tool tiles (clay300) read
+    # against it. Not in the original mockup ramp, and not a Lab-nearest
+    # match to anything in lospec500.gpl - taken straight from the
+    # hand-drawn art.
+    clay400: str = "#ce9248"
     clay300: str = "#dab163"
     clay200: str = "#e8d282"
     clay100: str = "#f7f3b7"
@@ -61,19 +65,13 @@ class Theme:
     glazeDark: str = "#006554"
 
     # -- fonts --
-    fontFamily: str = "Familjen Grotesk"
-    monoFontFamily: str = "Space Mono"
-    displayFontFamily: str = "Fascinate Inline"
-    fontSize: int = 12
+    # One family at one size: it's a pixel font, only crisp at multiples of
+    # its 10px native size (see fonts.py), so widgets don't set their own sizes.
+    fontFamily: str = "Vidae Plate"
+    fontSize: int = 20
 
-    # -- chrome metrics --
-    # The one border width used everywhere in the app - QSS borders and
-    # nine-slice borders (NineSlice.DEFAULT_CORNER_SIZE * STANDARD_SCALE,
-    # see nineSlice.py) alike - so pixel art never sits next to a
-    # thinner/thicker or anti-aliased border and reads as inconsistent.
-    # No borderRadius any more: every corner in the app is square now,
-    # nine-slice's own rounded corner art aside.
-    borderWidth: int = 4
+    # Every plain line in the app: one art pixel (see sprites.STANDARD_SCALE).
+    borderWidth: int = 2
 
     # -- legacy aliases some existing call sites still expect --
     @property
@@ -110,26 +108,18 @@ class Theme:
     # handled by Qt itself via these pseudo-states instead of the manual
     # istate tracking the old pygame Element tree needed.
     #
-    # QPushButton/QLineEdit/QComboBox here are a fallback only, not the
-    # app's real button/field look any more - every custom widget that
-    # actually needs a border now paints one itself with the nine-slice
-    # art in nineSlice.py (see IconButton, NineSliceButton,
-    # NineSliceLineEdit, PillToggle, Dropdown, ViewModeTabs, ...) instead
-    # of relying on this cascading down to it. What's left leaning on
-    # this rule is genuinely native Qt chrome this app doesn't reach
-    # into - QMessageBox's Save/Discard/Cancel buttons chief among them -
-    # so it stays a plain, square, theme.borderWidth-consistent QSS
-    # border rather than also being converted to a bitmap one.
+    # QPushButton/QLineEdit/QComboBox here are only for native Qt chrome
+    # (QMessageBox and friends) - the app's own controls draw sprites, see
+    # elements.py.
     def stylesheet(self):
         return f"""
         QWidget {{
-            background-color: {self.clay100};
             color: {self.ink};
             font-family: "{self.fontFamily}";
             font-size: {self.fontSize}px;
         }}
         QMainWindow, QDialog {{
-            background-color: {self.clay100};
+            background-color: {self.clay400};
         }}
         QPushButton {{
             background-color: {self.paper};

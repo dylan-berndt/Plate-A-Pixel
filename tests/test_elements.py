@@ -1,8 +1,8 @@
 from PySide6.QtCore import QCoreApplication, QEvent
-from PySide6.QtGui import QColor
+from PySide6.QtWidgets import QWidget
 
 from utils.ui.elements import (
-    TabBar, IconButton, Icons, PillToggle, NineSliceButton, NineSliceLineEdit, Dropdown, ViewModeTabs,
+    TabBar, TickToggle, BubbleButton, BubbleLineEdit, SegmentedControl, SpriteButton, Dropdown, ViewModeTabs,
 )
 
 
@@ -14,7 +14,7 @@ def test_tab_bar_survives_repeated_set_tabs_with_deferred_deletion_flushed():
     # destruction on the next event-loop pass; once that fires, the next
     # setTabs() call reuses (and tries to deleteLater() or addWidget())
     # a Python wrapper around an already-deleted object, raising
-    # "Internal C++ object (IconButton) already deleted" - exactly what
+    # "Internal C++ object (GlyphButton) already deleted" - exactly what
     # happened switching project tabs in a real running app, where the
     # event loop gets to actually process events between calls.
     bar = TabBar(onSelect=lambda i: None, onClose=lambda i: None, onNewTab=lambda: None)
@@ -29,62 +29,48 @@ def test_tab_bar_survives_repeated_set_tabs_with_deferred_deletion_flushed():
     assert bar._layout.count() == 3  # 2 tabs + the persistent new-tab button
 
 
-# -- IconButton --------------------------------------------------------------
+# -- buttons -------------------------------------------------------------------
 
-def test_icon_button_defaults_to_bordered_with_a_shared_nine_slice():
-    button = IconButton(Icons.WAND)
-    assert button._bordered is True
-    assert button._nineSlice is not None
-
-
-def test_icon_button_bordered_false_skips_nine_slice_state():
-    button = IconButton(Icons.PENCIL, size=16, bordered=False)
-    assert button._bordered is False
-    assert not hasattr(button, "_nineSlice")
+def test_tick_toggle_reports_its_state_and_paints_both():
+    states = []
+    toggle = TickToggle("Contiguous", onToggle=states.append)
+    toggle.grab()
+    toggle.click()
+    toggle.grab()
+    assert states == [True]
 
 
-def test_icon_button_paint_event_does_not_raise_for_either_mode():
-    bordered = IconButton(Icons.WAND)
-    bordered.resize(40, 40)
-    ghost = IconButton(Icons.PENCIL, size=16, bordered=False)
-    ghost.resize(16, 16)
-    bordered.repaint()  # should not raise
-    ghost.repaint()  # should not raise
-
-
-def test_icon_button_checked_state_selects_the_active_color():
-    button = IconButton(Icons.WAND, checkable=True, activeColor="#123456")
-    button.setChecked(True)
-    assert button._activeColor == QColor("#123456")
-
-
-# -- other nine-slice-bordered buttons ---------------------------------------
-
-def test_pill_toggle_fill_color_follows_checked_state():
-    toggle = PillToggle("Contiguous")
-    toggle.resize(80, 24)
-    assert toggle._fillColor() == toggle._offColor
-    toggle.setChecked(True)
-    assert toggle._fillColor() == toggle._onColor
-    toggle.repaint()  # should not raise
-
-
-def test_nine_slice_button_paints_without_raising_and_fires_on_click():
+def test_bubble_button_paints_and_fires_on_click():
     calls = []
-    button = NineSliceButton("Reset", onClick=lambda: calls.append(True))
-    button.resize(80, 24)
-    button.repaint()  # should not raise
+    button = BubbleButton("Reset", onClick=lambda: calls.append(True))
+    button.grab()
     button.click()
     assert calls == [True]
 
 
-def test_nine_slice_line_edit_reserves_border_thickness_as_text_margins():
-    edit = NineSliceLineEdit("hello")
-    edit.resize(120, 24)
-    t = edit._nineSlice.borderThickness(2)  # STANDARD_SCALE
-    assert edit.textMargins().left() == t + 2
+def test_segmented_control_selects_one_and_joins_only_inner_sides():
+    picked = []
+    control = SegmentedControl({"A": 1, "B": 2, "C": 3}, selected=1, onChange=picked.append)
+    control._buttons[3].click()
+
+    assert picked == [3]
+    assert [b.isChecked() for b in control._buttons.values()] == [False, False, True]
+    assert [tuple(b._joins.values()) for b in control._buttons.values()] == [
+        (False, True), (True, True), (True, False),
+    ]
+
+
+def test_sprite_button_is_the_size_of_its_sprite():
+    button = SpriteButton("controls/button_undo")
+    assert button.size().toTuple() == (30, 26)
+    button.setEnabled(False)
+    button.grab()
+
+
+def test_bubble_line_edit_paints_and_keeps_its_text():
+    edit = BubbleLineEdit("hello")
+    edit.grab()
     assert edit.text() == "hello"
-    edit.repaint()  # should not raise
 
 
 def test_dropdown_paints_without_raising():
@@ -103,3 +89,13 @@ def test_view_mode_tabs_active_button_tracks_setActive():
 
     assert tabs._buttons["Canvas"]._active is False
     assert tabs._buttons["Layer"]._active is True
+
+
+def test_view_mode_tabs_stay_in_the_parents_top_right_corner():
+    parent = QWidget()
+    parent.resize(400, 300)
+    tabs = ViewModeTabs(modes=("Canvas", "Layer"), parent=parent)
+    parent.show()
+    parent.resize(700, 300)
+    assert tabs.geometry().right() == parent.width() - 1
+    assert tabs.y() == 0

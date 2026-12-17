@@ -1,3 +1,4 @@
+import numpy as np
 import pytest
 from PySide6.QtTest import QTest
 
@@ -351,3 +352,19 @@ def test_an_edit_that_lands_while_the_previous_worker_is_still_running_still_get
 
     assert len(ready) == 2
     assert debounced_controller.project.viewSettings.baseMargin == 2
+
+
+def test_undo_and_redo_restore_the_color_map(controller):
+    canvas = controller.project.canvas
+    original = canvas.map.copy()
+
+    with controller.editing(affectsMesh=True):
+        canvas.map[3, 3] = 1 if original[3, 3] != 1 else 2
+    edited = canvas.map.copy()
+    assert not np.array_equal(edited, original)
+
+    controller.undo()
+    assert np.array_equal(canvas.map, original)
+
+    controller.redo()
+    assert np.array_equal(canvas.map, edited)

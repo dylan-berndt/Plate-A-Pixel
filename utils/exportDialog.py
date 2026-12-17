@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (
 )
 
 from .ui import *
-from .ui.elements import NineSliceButton, NineSliceLineEdit, Text
+from .ui.elements import BubbleButton, BubbleLineEdit, Text
 from .data import *
 from .meshElement import MeshElement
 
@@ -48,13 +48,13 @@ class ExportDialog(QDialog):
         layout.addLayout(form, 1)
 
         form.addWidget(SectionLabel("Destination", theme=self._theme))
-        self._folderNameEdit = NineSliceLineEdit(projectController.project.name, theme=self._theme)
+        self._folderNameEdit = BubbleLineEdit(projectController.project.name, theme=self._theme)
         self._folderNameEdit.textChanged.connect(self._refreshValidation)
         form.addWidget(self._folderNameEdit)
         destRow = QHBoxLayout()
         self._destPreview = MonoText("", theme=self._theme)
         destRow.addWidget(self._destPreview, 1)
-        browseButton = NineSliceButton("Choose Location...", onClick=self._chooseParentDir, theme=self._theme)
+        browseButton = BubbleButton("Choose Location...", onClick=self._chooseParentDir, theme=self._theme)
         destRow.addWidget(browseButton)
         form.addLayout(destRow)
 
@@ -77,7 +77,7 @@ class ExportDialog(QDialog):
         form.addLayout(sizeRow)
 
         self._validationLabel = Text("")
-        self._validationLabel.setStyleSheet("color: #a33; font-size: 11px;")
+        self._validationLabel.setStyleSheet("color: #a33;")
         self._validationLabel.setWordWrap(True)
         form.addWidget(self._validationLabel)
 
@@ -90,9 +90,9 @@ class ExportDialog(QDialog):
 
         buttonRow = QHBoxLayout()
         buttonRow.addStretch(1)
-        cancelButton = NineSliceButton("Cancel", onClick=self.reject, theme=self._theme)
+        cancelButton = BubbleButton("Cancel", onClick=self.reject, theme=self._theme)
         buttonRow.addWidget(cancelButton)
-        self._exportButton = NineSliceButton("Export", onClick=self._doExport, theme=self._theme)
+        self._exportButton = BubbleButton("Export", onClick=self._doExport, theme=self._theme)
         buttonRow.addWidget(self._exportButton)
         form.addLayout(buttonRow)
 

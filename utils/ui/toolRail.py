@@ -1,10 +1,31 @@
 import numpy as np
-from PySide6.QtWidgets import QWidget, QVBoxLayout, QButtonGroup, QFrame
-from PySide6.QtGui import QPainter, QColor
+from PySide6.QtWidgets import QVBoxLayout, QGridLayout, QButtonGroup, QFrame
 from PySide6.QtCore import Qt
 
-from .elements import IconButton, Icons, SectionLabel, Stepper, Theme
-from .nineSlice import sharedNineSlice, STANDARD_SCALE
+from .elements import ToolTileButton, SectionLabel, Stepper, Panel, Theme
+
+# What the rail shows, top to bottom: (group title, [(tool name, sprite,
+# tooltip), ...]) - tool names are ToolController's registry names (the
+# selection bucket is still called "wand", see ToolController). A group
+# lays its tools out two to a row, so the third (an eyedropper) wraps
+# onto its own row, as in the drawn UI.
+TOOL_GROUPS = (
+    ("Color", (
+        ("brushColor", "tools/brush_color", "Color brush"),
+        ("bucketColor", "tools/bucket_color", "Color bucket"),
+        ("eyedropperColor", "tools/eyedropper_color", "Color eyedropper"),
+    )),
+    ("Layer", (
+        ("brushLayer", "tools/brush_layer", "Layer brush"),
+        ("bucketLayer", "tools/bucket_layer", "Layer bucket"),
+        ("eyedropperLayer", "tools/eyedropper_layer", "Layer eyedropper"),
+    )),
+    ("Selection", (
+        ("brushSelect", "tools/brush_selection", "Selection brush"),
+        ("wand", "tools/bucket_selection", "Selection bucket"),
+    )),
+)
+TOOLS_PER_ROW = 2
 
 
 def selectionHeightText(canvas):
@@ -20,12 +41,13 @@ def selectionHeightText(canvas):
     return "*"
 
 
-class ToolRail(QWidget):
-    """The left rail: tool selection (Wand/Brush - the two real tools;
-    see ARCHITECTURE.md's "explicitly not built" list for why there
-    isn't a third) and the layer-height stepper, which is the view for
-    CanvasController.transformSelectionLayer(delta) - there's no tool for
-    height, so this is the only place that edit happens from.
+class ToolRail(Panel):
+    """The left rail: tool selection, grouped by what the tool works on
+    (Color / Layer / Selection - see TOOL_GROUPS) and drawn with the
+    hand-made sprites, plus the layer-height stepper, which is the view
+    for CanvasController.transformSelectionLayer(delta) - it raises or
+    lowers whatever is *selected*, which none of the paint tools do (they
+    draw an absolute layer number), so it stays a separate control.
 
     Needs both appController (to resolve whichever project is active at
     click time, for the height buttons and tool switching) and
@@ -33,35 +55,43 @@ class ToolRail(QWidget):
     those live on AppController but aren't the same object."""
 
     def __init__(self, appController, toolController, theme: Theme = None, **kwargs):
-        super().__init__(**kwargs)
         theme = theme or Theme()
+        super().__init__(theme.clay400, ("right",), theme=theme, **kwargs)
         self._appController = appController
         self._toolController = toolController
         self._boundProjectController = None
-        self._backgroundColor = QColor(theme.clay300)
-        self._nineSlice = sharedNineSlice()
 
         layout = QVBoxLayout(self)
-        edgeThickness = self._nineSlice.borderThickness(STANDARD_SCALE)
-        layout.setContentsMargins(8, 14, 8 + edgeThickness, 14)
-        layout.setSpacing(8)
+        layout.setContentsMargins(6, 8, 6, 8)
+        layout.setSpacing(6)
         layout.setAlignment(layout.alignment())
 
         self._toolGroup = QButtonGroup(self)
         self._toolGroup.setExclusive(True)
         self._toolButtons = {}
-        for name, iconBody in (("wand", Icons.WAND), ("brushSelect", Icons.BRUSH)):
-            button = IconButton(
-                iconBody, checkable=True, theme=theme,
-                onClick=(lambda checked, n=name: self._toolController.setActiveTool(n)),
-            )
-            self._toolGroup.addButton(button)
-            self._toolButtons[name] = button
-            layout.addWidget(button)
+        for title, tools in TOOL_GROUPS:
+            label = SectionLabel(title, theme=theme, divider=True)
+            layout.addWidget(label)
+            grid = QGridLayout()
+            grid.setContentsMargins(0, 0, 0, 0)
+            grid.setSpacing(4)
+            for index, (name, spriteName, tooltip) in enumerate(tools):
+                button = ToolTileButton(
+                    spriteName, tooltip=tooltip, theme=theme,
+                    onClick=(lambda checked, n=name: self._toolController.setActiveTool(n)),
+                )
+                self._toolGroup.addButton(button)
+                self._toolButtons[name] = button
+                grid.addWidget(button, index // TOOLS_PER_ROW, index % TOOLS_PER_ROW)
+            # Left-aligned and not stretched: a ToolTileButton is a fixed
+            # size, and a group with a lone tool in its last row would
+            # otherwise center it.
+            grid.setColumnStretch(TOOLS_PER_ROW, 1)
+            layout.addLayout(grid)
 
         divider = QFrame()
-        divider.setFixedHeight(1.5)
-        divider.setStyleSheet(f"background: {theme.ink};")
+        divider.setFixedHeight(theme.borderWidth)
+        divider.setStyleSheet(f"background: {theme.clay500};")
         layout.addWidget(divider)
 
         layerLabel = SectionLabel("Layer", theme=theme)
@@ -77,14 +107,6 @@ class ToolRail(QWidget):
 
         self._toolController.activeToolChanged.connect(self._onActiveToolChanged)
         self._onActiveToolChanged(self._toolController.registry.activeTool)
-
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing, False)
-        painter.fillRect(self.rect(), self._backgroundColor)
-        self._nineSlice.paintEdge(painter, self.rect(), "right", STANDARD_SCALE)
-        painter.end()
-        super().paintEvent(event)
 
     def _onActiveToolChanged(self, tool):
         if tool is None:

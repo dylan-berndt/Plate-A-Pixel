@@ -118,8 +118,8 @@ class ProjectController(QObject):
     calls and announcing the result as a Qt signal. Nothing here touches
     a QWidget.
 
-    Undo is a plain stack of whole-state snapshots (layers, selection,
-    palette, view settings) rather than a command pattern - there isn't
+    Undo is a plain stack of whole-state snapshots (layers, color map,
+    selection, palette, view settings) rather than a command pattern - there isn't
     enough data in a Project to justify one. Every mutating method pushes
     one snapshot via pushUndo() (usually through editing() below);
     undo()/redo() pop a snapshot and restore it wholesale, re-emitting
@@ -208,6 +208,7 @@ class ProjectController(QObject):
         canvas = self.project.canvas
         return (
             canvas.layers.copy(),
+            canvas.map.copy(),
             canvas.selection.copy(),
             deepcopy(canvas.palette),
             replace(self.project.viewSettings),
@@ -215,7 +216,7 @@ class ProjectController(QObject):
 
     def _restore(self, snapshot):
         canvas = self.project.canvas
-        canvas.layers, canvas.selection, canvas.palette, self.project.viewSettings = snapshot
+        canvas.layers, canvas.map, canvas.selection, canvas.palette, self.project.viewSettings = snapshot
         self._dirty = True
         self.rebuildMesh()
         self.selectionChanged.emit()

@@ -6,6 +6,7 @@ from PySide6.QtGui import QPainter, QImage, QColor, QPen, QPainterPath
 from PySide6.QtCore import Qt, QRectF, QPointF, QTimer, Signal
 
 from .ui import *
+from .ui.fonts import NATIVE_FONT_SIZE
 from .data import *
 
 MIN_ZOOM = 0.1
@@ -144,18 +145,22 @@ class CanvasArtist(QWidget):
         # Redraw on anything that can change what's on screen: a
         # selection edit, a recolor (palette.setColor doesn't touch
         # canvas.map, but _paintImage reads through the palette every
-        # frame - see its docstring - so this still needs to repaint),
-        # or a mesh recompute finishing (height edits change nothing
-        # visible in 2D today, but cost nothing to also redraw on).
+        # frame - see its docstring - so this still needs to repaint), a
+        # mesh recompute finishing, or one being *requested*
+        # (meshInvalidated fires the instant any color/height edit lands,
+        # while meshReady only follows after the debounce plus the
+        # recompute - painting a stroke can't wait that long to show up).
         if self._projectController is not None:
             self._projectController.selectionChanged.disconnect(self.update)
             self._projectController.paletteChanged.disconnect(self.update)
             self._projectController.meshReady.disconnect(self.update)
+            self._projectController.meshInvalidated.disconnect(self.update)
         self._projectController = projectController
         if projectController is not None:
             projectController.selectionChanged.connect(self.update)
             projectController.paletteChanged.connect(self.update)
             projectController.meshReady.connect(self.update)
+            projectController.meshInvalidated.connect(self.update)
         self.resetView()
 
     def resetView(self):
@@ -290,10 +295,6 @@ class CanvasArtist(QWidget):
     def _paintEmptyState(self, painter: QPainter):
         theme = self._theme
         text = "Open an image to get started"
-
-        font = painter.font()
-        font.setPointSizeF(max(9.0, font.pointSizeF()))
-        painter.setFont(font)
 
         metrics = painter.fontMetrics()
         textRect = metrics.boundingRect(text)
@@ -764,7 +765,8 @@ class LayerCanvasArtist(CanvasArtist):
         ys, xs = np.nonzero(layers >= 1)
 
         font = painter.font()
-        font.setPointSizeF(max(4.0, min(11.0, cell * 0.45)))
+        # 1x or 2x the pixel font's grid, whichever fits - never between.
+        font.setPixelSize(NATIVE_FONT_SIZE * (2 if cell >= 24 else 1))
         painter.setFont(font)
 
         for y, x in zip(ys.tolist(), xs.tolist()):
@@ -772,7 +774,7 @@ class LayerCanvasArtist(CanvasArtist):
             gray = self._heightGray(value, lo, hi)
             painter.setPen(QColor("#101010" if gray > 140 else "#f5f0ea"))
             rect = QRectF(origin.x() + x * cell, origin.y() + y * cell, cell, cell)
-            painter.drawText(rect, Qt.AlignCenter, str(value))
+            painter.drawText(rect, Qt.AlignCenter | Qt.TextDontClip, str(value))
 
 
 class CanvasArea(QWidget):
@@ -817,6 +819,10 @@ class CanvasArea(QWidget):
         self._useLayers = isinstance(self.artist, LayerCanvasArtist)
 
         self._toolGestureActive = False
+        # Which button started the current tool gesture (left = primary,
+        # right = secondary), so a drag/release keeps acting as that one
+        # and the *other* button's press/release is ignored meanwhile.
+        self._gestureButton = None
         self._panning = False
         self._panOrigin = None
         self._positionOrigin = None
@@ -844,11 +850,15 @@ class CanvasArea(QWidget):
             self._positionOrigin = self.artist.position
             return
 
-        if event.button() == Qt.LeftButton:
+        if event.button() in (Qt.LeftButton, Qt.RightButton) and not self._toolGestureActive:
             pos = self.artist.mouseToCanvas(event.position())
             if pos is not None:
-                self._toolGestureActive = True
-                self._appController.toolController.press(pos, useLayers=self._useLayers)
+                secondary = event.button() == Qt.RightButton
+                # False when the active tool has nothing to do with a
+                # right click (see Tool.supportsSecondary) - no gesture.
+                if self._appController.toolController.press(pos, useLayers=self._useLayers, secondary=secondary):
+                    self._toolGestureActive = True
+                    self._gestureButton = event.button()
 
     def mouseMoveEvent(self, event):
         if self._panning:
@@ -862,7 +872,9 @@ class CanvasArea(QWidget):
         if self._toolGestureActive:
             pos = self.artist.clampToCanvas(event.position())
             if pos is not None:
-                self._appController.toolController.drag(pos, useLayers=self._useLayers)
+                self._appController.toolController.drag(
+                    pos, useLayers=self._useLayers, secondary=self._gestureButton == Qt.RightButton,
+                )
 
         self._updateBrushPreview(event)
 
@@ -871,18 +883,21 @@ class CanvasArea(QWidget):
             self._panning = False
             return
 
-        if event.button() == Qt.LeftButton and self._toolGestureActive:
+        if event.button() == self._gestureButton and self._toolGestureActive:
             pos = self.artist.clampToCanvas(event.position())
             if pos is not None:
-                self._appController.toolController.release(pos, useLayers=self._useLayers)
+                self._appController.toolController.release(
+                    pos, useLayers=self._useLayers, secondary=self._gestureButton == Qt.RightButton,
+                )
             self._toolGestureActive = False
+            self._gestureButton = None
 
     def leaveEvent(self, event):
         self.artist.clearBrushPreview()
 
     def _updateBrushPreview(self, event):
-        """BrushSelectTool's hover outline (see CanvasArtist.
-        setBrushPreview) - not itself a canvas edit, so it's decided
+        """The hover outline of whichever tool sets `brushPreview` - the
+        three brushes (see CanvasArtist.setBrushPreview) - not itself a canvas edit, so it's decided
         straight from the active tool/pointer position here rather than
         going through ToolController.press/drag. While a gesture is
         active, uses the same clamped position the drag itself uses (see
@@ -890,7 +905,7 @@ class CanvasArea(QWidget):
         edge instead of vanishing mid-stroke; otherwise a plain hover
         outside the canvas clears it instead of clamping into view."""
         tool = self._appController.toolController.registry.activeTool
-        if tool is None or tool.name != "brushSelect":
+        if tool is None or not tool.brushPreview:
             self.artist.clearBrushPreview()
             return
 
