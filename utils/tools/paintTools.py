@@ -14,39 +14,27 @@ the selection tools, which only announce `selectionChanged`."""
 import numpy as np
 
 from .tool import Options, FunctionalTool
+from .strokeTool import StrokeTool
 from .paintState import PaintState
-
-
-def _cellsBetween(start, end):
-    """Every (row, col) from `start` to `end` inclusive, in order, one per
-    step along the longer axis - the straight line a fast drag skipped
-    over. Mouse-move events arrive sparsely, so a brush that only stamped
-    at each reported position would leave gaps in a quick stroke."""
-    (y0, x0), (y1, x1) = start, end
-    count = max(abs(y1 - y0), abs(x1 - x0)) + 1
-    rows = np.rint(np.linspace(y0, y1, count)).astype(int)
-    cols = np.rint(np.linspace(x0, x1, count)).astype(int)
-    return list(zip(rows.tolist(), cols.tolist()))
 
 
 # -- brushes -----------------------------------------------------------------
 
-class _PaintBrushTool(FunctionalTool):
+class _PaintBrushTool(StrokeTool):
     """`secondary` (a right-click gesture) only means something to the
     color brush - it draws the secondary color; the layer brush has no
     secondary layer yet and so declares `supportsSecondary = False`
     below.
 
-    Press stamps a circle (the same shape BrushSelectTool selects - see
+    Each stamp is a circle (the same shape BrushSelectTool selects - see
     Canvas._circleMask - so the hover preview is exactly what gets
-    painted); dragging stamps along the line from the previous position.
-    The whole stroke is one undo step (ToolController's gesture), and
-    one mesh rebuild request per drag event rather than per stamped cell.
+    painted), along the gapless stroke StrokeTool works out. The whole
+    stroke is one undo step (ToolController's gesture), and one mesh
+    rebuild request per drag event rather than per stamped cell.
     Ignores `useLayers`: a spatial stamp means the same thing on either
     pane. With a selection, only selected cells are painted (see
     Canvas.editMask)."""
 
-    brushPreview = True
     supportsSecondary = True
 
     def __init__(self, name: str, paintState: PaintState):
@@ -56,31 +44,15 @@ class _PaintBrushTool(FunctionalTool):
             selections={"size": 1},
         )
         self.paintState = paintState
-        self._lastPos = None
 
     def _stamp(self, canvas, pos, secondary):
         raise NotImplementedError
 
     def _stroke(self, controller, cells, secondary):
-        if not cells:
-            return
         canvas = controller.project.canvas
         with controller.projectController.editing(affectsMesh=True):
             for cell in cells:
                 self._stamp(canvas, cell, secondary)
-
-    def onPress(self, controller, pos, useLayers=False, secondary=False):
-        self._lastPos = pos
-        self._stroke(controller, [pos], secondary)
-
-    def onDrag(self, controller, pos, useLayers=False, secondary=False):
-        # [1:] - the first cell is where the last stamp already landed.
-        cells = _cellsBetween(self._lastPos, pos)[1:] if self._lastPos is not None else [pos]
-        self._lastPos = pos
-        self._stroke(controller, cells, secondary)
-
-    def onRelease(self, controller, pos, useLayers=False, secondary=False):
-        self._lastPos = None
 
 
 class BrushColorTool(_PaintBrushTool):

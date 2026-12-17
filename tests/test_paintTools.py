@@ -6,8 +6,9 @@ from utils.controllers.appController import AppController
 from utils.tools.paintState import PaintState
 from utils.tools.paintTools import (
     BrushColorTool, BucketColorTool, EyedropperColorTool,
-    BrushLayerTool, BucketLayerTool, EyedropperLayerTool, _cellsBetween,
+    BrushLayerTool, BucketLayerTool, EyedropperLayerTool,
 )
+from utils.tools.strokeTool import cellsBetween as _cellsBetween
 from .fixtures import make_pixel_art, BACKGROUND, RED, GREEN, RED_BLOCK, RED_ISLAND
 
 
