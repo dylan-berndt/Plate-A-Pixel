@@ -57,7 +57,8 @@ class MeshSettingsWindow(PopupWindow):
         self.body.addWidget(self._solidToggle, 0, Qt.AlignLeft)
 
         self._marginField = NumberField(onChange=self._setMargin, theme=theme)
-        self.body.addWidget(labelled("Base Margin", self._marginField, theme=theme), 0, Qt.AlignLeft)
+        # A row with one field puts it at the right edge, so those fields line up.
+        self.body.addWidget(labelled("Base Margin", self._marginField, theme=theme, alignRight=True))
 
         self.body.addWidget(SectionLabel("Dimensions (mm)", theme=theme))
         sizeRow, self._widthField, self._heightField = cellSizeFields(self._setCellWidth, self._setCellHeight, theme)
@@ -69,7 +70,7 @@ class MeshSettingsWindow(PopupWindow):
             field = NumberField(onChange=lambda value, k=key: self._setGeometry(k, value),
                                 step=self.GEOMETRY_STEP, decimals=2, width=26 * STANDARD_SCALE, theme=theme)
             self._geometryFields[key] = field
-            self.body.addWidget(labelled(label, field, theme=theme), 0, Qt.AlignLeft)
+            self.body.addWidget(labelled(label, field, theme=theme, alignRight=True))
         self.body.addStretch(1)
 
         self._refresh()
