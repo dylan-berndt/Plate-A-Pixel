@@ -126,3 +126,80 @@ def test_transparent_pixels_show_and_import_as_nothing():
     dialog._preview.grab()  # draws the checkerboard under it without raising
     dialog._import()
     assert dialog.canvas.map[0, 0] == NOTHING
+
+# -- zooming and panning the preview -----------------------------------------------------
+
+class _Wheel:
+    """Just what _PixelPreview.wheelEvent reads."""
+
+    def __init__(self, notches, x, y):
+        from PySide6.QtCore import QPoint, QPointF
+        self._delta, self._pos = QPoint(0, 120 * notches), QPointF(x, y)
+
+    def angleDelta(self):
+        return self._delta
+
+    def position(self):
+        return self._pos
+
+    def accept(self):
+        pass
+
+
+def _imagePointAt(preview, x, y):
+    target = preview._target()
+    return ((x - target.x()) / preview.zoom(), (y - target.y()) / preview.zoom())
+
+
+def test_the_preview_zooms_in_whole_steps_around_the_pointer():
+    dialog = _dialog(make_pixel_art(block_size=4))  # 6 x 6 result
+    preview = dialog._preview
+    fit = preview.zoom()
+    assert fit == int(fit) and fit > 1
+    before = _imagePointAt(preview, 100, 120)
+    preview.wheelEvent(_Wheel(1, 100, 120))
+    assert preview.zoom() == fit + 1
+    after = _imagePointAt(preview, 100, 120)
+    assert after == pytest.approx(before)
+    preview.wheelEvent(_Wheel(-1, 100, 120))
+    preview.wheelEvent(_Wheel(-1, 100, 120))
+    assert preview.zoom() == fit - 1
+
+
+def test_a_big_result_starts_at_a_fit_below_one_then_steps_to_whole_zooms():
+    photo = np.random.default_rng(2).integers(0, 256, (400, 400, 3)).astype(np.uint8)
+    dialog = _dialog(photo)
+    preview = dialog._preview
+    assert preview.zoom() < 1
+    preview.wheelEvent(_Wheel(1, 50, 50))
+    assert preview.zoom() == 1
+    preview.grab()  # paints a huge zoom without trouble
+
+
+def test_dragging_pans_and_double_click_fits_again():
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    dialog = _dialog(make_pixel_art(block_size=4))
+    preview = dialog._preview
+    start = preview._target().topLeft()
+    QTest.mousePress(preview, Qt.LeftButton, pos=QPoint(50, 50))
+    QTest.mouseMove(preview, QPoint(80, 40))
+    QTest.mouseRelease(preview, Qt.LeftButton, pos=QPoint(80, 40))
+    moved = preview._target().topLeft()
+    assert (moved.x() - start.x(), moved.y() - start.y()) == (30, -10)
+    QTest.mouseDClick(preview, Qt.LeftButton, pos=QPoint(80, 40))
+    assert preview._target().topLeft() == start and preview._zoom is None
+
+
+def test_a_new_setting_keeps_the_view_unless_the_size_changes():
+    dialog = _dialog(make_pixel_art(block_size=4))
+    preview = dialog._preview
+    preview.wheelEvent(_Wheel(1, 100, 100))
+    zoomed = preview.zoom()
+    dialog._setPaletteSource(GENERATE)
+    dialog.waitForPreview()
+    assert preview.zoom() == zoomed  # same 6 x 6 result: same view
+    dialog._scaleField.setText("8")
+    dialog._scaleField.editingFinished.emit()
+    dialog.waitForPreview()
+    assert preview._zoom is None  # 3 x 3 now: back to fit

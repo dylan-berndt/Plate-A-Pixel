@@ -1,7 +1,7 @@
 from copy import deepcopy
 
 import numpy as np
-from PySide6.QtCore import Qt, QRectF, QThread, Signal
+from PySide6.QtCore import Qt, QPointF, QRectF, QThread, Signal
 from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QVBoxLayout, QWidget
 
@@ -19,41 +19,119 @@ from .data.pixelate import METHODS
 class _PixelPreview(QWidget):
     """The result, scaled to fit: by a whole number when it's smaller than
     the box, so its pixels stay sharp and even. Its transparent pixels show
-    the checkerboard, as on the canvas."""
+    the checkerboard, as on the canvas.
+
+    Like the canvas, the wheel zooms in and out around the pointer (whole
+    zooms from 1x up, so pixels stay crisp, plus the fit when the result is
+    bigger than the box) and dragging pans; a double-click goes back to the
+    fit. Changing a setting keeps the view unless the result's size
+    changes."""
+
+    MAX_ZOOM = 64
 
     def __init__(self, size, theme: Theme, **kwargs):
         super().__init__(**kwargs)
         self.setFixedSize(size, size)
+        self.setToolTip("Scroll to zoom, drag to move, double-click to fit")
+        self.setCursor(Qt.OpenHandCursor)
         self._theme = theme
         self._fill = QColor(theme.clay300)
         self._line = QColor(theme.ink)
         self._image = None
         self._buffer = None
+        self._zoom = None              # None: fit the box
+        self._offset = QPointF(0, 0)   # the image centre's distance from the box centre
+        self._dragFrom = None
 
     def setPixels(self, rgba):
+        previous = self._buffer.shape[:2] if self._buffer is not None else None
         self._buffer = np.ascontiguousarray(rgba, dtype=np.uint8)  # QImage doesn't copy what it wraps
         rows, cols = self._buffer.shape[:2]
         self._image = QImage(self._buffer.data, cols, rows, cols * 4, QImage.Format_RGBA8888)
+        if previous != (rows, cols):
+            self.resetView()
         self.update()
+
+    def resetView(self):
+        self._zoom = None
+        self._offset = QPointF(0, 0)
+        self.update()
+
+    def _inner(self):
+        line = STANDARD_SCALE
+        return self.rect().adjusted(line, line, -line, -line)
+
+    def fitZoom(self):
+        inner = self._inner()
+        fit = min(inner.width() / self._image.width(), inner.height() / self._image.height())
+        return int(fit) if fit >= 1 else fit
+
+    def zoom(self):
+        return self._zoom if self._zoom is not None else self.fitZoom()
+
+    def _target(self):
+        inner = QRectF(self._inner())
+        zoom = self.zoom()
+        width, height = self._image.width() * zoom, self._image.height() * zoom
+        centre = inner.center() + self._offset
+        return QRectF(centre.x() - width / 2, centre.y() - height / 2, width, height)
 
     def paintEvent(self, event):
         painter = QPainter(self)
-        line = STANDARD_SCALE
         painter.fillRect(self.rect(), self._line)
-        inner = self.rect().adjusted(line, line, -line, -line)
+        inner = self._inner()
         painter.fillRect(inner, self._fill)
         if self._image is not None:
-            cols, rows = self._image.width(), self._image.height()
-            fit = min(inner.width() / cols, inner.height() / rows)
-            zoom = int(fit) if fit >= 1 else fit
-            painter.setRenderHint(QPainter.SmoothPixmapTransform, zoom < 1)
-            width, height = cols * zoom, rows * zoom
-            target = QRectF(inner.x() + (inner.width() - width) / 2, inner.y() + (inner.height() - height) / 2,
-                            width, height)
-            # Transparent pixels come in as nothing: the checkerboard shows through.
-            paintNothing(painter, target.toAlignedRect(), self._theme)
+            painter.setClipRect(inner)
+            target = self._target()
+            painter.setRenderHint(QPainter.SmoothPixmapTransform, self.zoom() < 1)
+            # Transparent pixels come in as nothing: the checkerboard shows
+            # through (only where it's on screen - zoomed in, the image is huge).
+            paintNothing(painter, target.toAlignedRect().intersected(inner), self._theme)
             painter.drawImage(target, self._image)
         painter.end()
+
+    # -- zoom and pan ---------------------------------------------------------
+
+    def _zoomSteps(self):
+        fit = self.fitZoom()
+        return ([fit] if fit < 1 else []) + list(range(1, self.MAX_ZOOM + 1))
+
+    def wheelEvent(self, event):
+        if self._image is None:
+            return
+        steps = self._zoomSteps()
+        current = self.zoom()
+        if event.angleDelta().y() > 0:
+            newZoom = next((z for z in steps if z > current), current)
+        else:
+            newZoom = next((z for z in reversed(steps) if z < current), current)
+        if newZoom != current:
+            # Keep the image point under the pointer where it is.
+            pointer = event.position()
+            centre = QRectF(self._inner()).center() + self._offset
+            self._offset += (pointer - centre) * (1 - newZoom / current)
+            self._zoom = newZoom
+            self.update()
+        event.accept()
+
+    def mousePressEvent(self, event):
+        if event.button() in (Qt.LeftButton, Qt.MiddleButton):
+            self._dragFrom = event.position()
+            self.setCursor(Qt.ClosedHandCursor)
+
+    def mouseMoveEvent(self, event):
+        if self._dragFrom is not None:
+            self._offset += event.position() - self._dragFrom
+            self._dragFrom = event.position()
+            self.update()
+
+    def mouseReleaseEvent(self, event):
+        self._dragFrom = None
+        self.setCursor(Qt.OpenHandCursor)
+
+    def mouseDoubleClickEvent(self, event):
+        self.resetView()
 
 
 class _PreviewWorker(QThread):
