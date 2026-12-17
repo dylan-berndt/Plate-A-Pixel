@@ -24,7 +24,7 @@ def _dialog(image):
 def test_clean_pixel_art_opens_lossless_with_its_own_colors():
     dialog = _dialog(make_pixel_art(block_size=4))
     assert dialog._scaleField.value() == 4
-    assert dialog._sizeText.text() == "makes 6 x 6"
+    assert dialog._sizeText.text() == "Compressed: 6 x 6"
     assert not dialog._methodControl.isEnabled()  # no block mixes colors
     assert dialog._ownText.text() == "3 colors"
     assert dialog._importButton.isEnabled()
@@ -43,7 +43,7 @@ def test_a_larger_block_size_turns_the_method_on_and_shrinks_the_result():
     dialog._scaleField.editingFinished.emit()
     dialog.waitForPreview()
     assert dialog._settings.scale == 8
-    assert dialog._sizeText.text() == "makes 3 x 3"
+    assert dialog._sizeText.text() == "Compressed: 3 x 3"
     assert dialog._methodControl.isEnabled()
 
 

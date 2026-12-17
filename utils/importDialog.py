@@ -9,7 +9,7 @@ from .ui.base import Theme
 from .ui.sprites import STANDARD_SCALE
 from .ui.swatches import paintNothing
 from .ui.elements import (
-    PopupWindow, MessageWindow, BubbleButton, NumberField, SegmentedControl, Text, labelled, row,
+    PopupWindow, MessageWindow, BubbleButton, NumberField, SectionLabel, SegmentedControl, Text, labelled, row,
 )
 from .data.imageImport import ImageImport, OWN, GPL, GENERATE
 from .data.palette import Palette
@@ -106,15 +106,13 @@ class ImportImageDialog(PopupWindow):
         form.setSpacing(4 * STANDARD_SCALE)
         columns.addLayout(form, 1)
 
-        height, width = self._importer.image.shape[:2]
-        form.addWidget(self._leftText(f"{width} x {height} px, lossless at block size {self._importer.losslessScale}"))
-
         self._scaleField = NumberField(onChange=self._setScale, minimum=1, maximum=self._importer.maxScale,
                                        theme=theme)
+        form.addWidget(labelled("Block Size", self._scaleField, theme=theme, alignRight=True))
+        height, width = self._importer.image.shape[:2]
         self._sizeText = self._leftText("")
-        form.addWidget(labelled("Block Size", self._scaleField, self._sizeText, theme=theme))
-        self._blocksText = self._leftText("")
-        form.addWidget(self._blocksText)
+        form.addWidget(row(SectionLabel(f"Original: {width} x {height}", theme=theme, divider=True), self._sizeText,
+                           None))
 
         self._methodControl = SegmentedControl(
             {method.capitalize(): method for method in METHODS}, selected=self._settings.method,
@@ -134,7 +132,7 @@ class ImportImageDialog(PopupWindow):
         self._countField = NumberField(onChange=self._setColorCount, minimum=1, maximum=self.MAX_GENERATED,
                                        theme=theme)
         self._countField.setValue(self._settings.colorCount)
-        self._countRow = labelled("Colors", self._countField, theme=theme)
+        self._countRow = labelled("Colors", self._countField, theme=theme, alignRight=True)
         for detail in (self._ownText, self._gplRow, self._countRow):
             form.addWidget(detail)
         form.addStretch(1)
@@ -195,7 +193,7 @@ class ImportImageDialog(PopupWindow):
 
     def _refreshControls(self):
         width, height = self._importer.resultSize(self._settings.scale)
-        self._sizeText.setText(f"makes {width} x {height}")
+        self._sizeText.setText(f"Compressed: {width} x {height}")
         source = self._settings.palette
         self._ownText.setVisible(source == OWN)
         self._gplRow.setVisible(source == GPL)
@@ -213,7 +211,6 @@ class ImportImageDialog(PopupWindow):
         if self._worker is not None:
             self._pending = True
             return
-        self._blocksText.setText("Working...")
         self._worker = _PreviewWorker(self._importer, deepcopy(self._settings), self)
         self._worker.finishedPreview.connect(self._showPreview)
         self._worker.start()
@@ -228,10 +225,7 @@ class ImportImageDialog(PopupWindow):
             return
         self._shown = settings
         self._preview.setPixels(pixels)
-        self._methodControl.setEnabled(needsMethod)
-        self._blocksText.setText(
-            "Blocks mix colors: pick how each becomes one pixel" if needsMethod else "Every block is one color"
-        )
+        self._methodControl.setEnabled(needsMethod)  # off when every block is one color
         if settings.palette == OWN:
             self._ownText.setText(f"{paletteSize} colors")
         self._importButton.setEnabled(True)
