@@ -68,3 +68,41 @@ def test_main_window_is_frameless_with_controls_in_the_menu_row():
     assert window.windowFlags() & Qt.FramelessWindowHint
     assert isinstance(window.menuBar().cornerWidget(Qt.TopRightCorner), WindowControls)
 
+
+
+def test_edge_resizer_follows_a_recreated_native_window():
+    # Regression: the main window's QWindow is replaced when it's shown
+    # (the 3D view makes it an OpenGL window), and the resizer used to
+    # stay on the old one - no resize cursor, no resizing.
+    from PySide6.QtCore import QEvent, QPointF
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtWidgets import QApplication
+    from utils.ui.frameless import EdgeResizer
+
+    window = QWidget()
+    window.setWindowFlags(Qt.FramelessWindowHint)
+    window.resize(200, 150)
+    resizer = EdgeResizer(window)  # held: a collected wrapper loses its attributes
+    window.winId()
+    first = window.windowHandle()
+    window.destroy()  # what a surface-type switch does: a new QWindow on the next show
+    window.show()
+    assert QTest.qWaitForWindowExposed(window)
+    assert window.windowHandle() is not first
+
+    def hover(x, y):
+        # A plain no-button move: QTest's own mouse helpers carry button
+        # state over from earlier tests (a double-click leaves one "held").
+        point = QPointF(x, y)
+        event = QMouseEvent(QEvent.MouseMove, point, window.mapToGlobal(point), Qt.NoButton, Qt.NoButton,
+                            Qt.NoModifier)
+        QApplication.sendEvent(window.windowHandle(), event)
+
+    hover(199, 75)
+    try:
+        cursor = QApplication.overrideCursor()
+        assert cursor is not None and cursor.shape() == Qt.SizeHorCursor
+    finally:
+        hover(100, 75)
+    assert QApplication.overrideCursor() is None
+    del resizer

@@ -59,7 +59,8 @@ class AppWindow(QMainWindow):
         # The menu row is the title bar (see MenuBar). The min/max hints keep
         # the taskbar able to minimize and restore a frameless window.
         self.setWindowFlags(self.windowFlags() | Qt.FramelessWindowHint | Qt.WindowMinMaxButtonsHint)
-        EdgeResizer(self)
+        # Held, so the Python side of its event filter outlives __init__.
+        self._edgeResizer = EdgeResizer(self)
         applyAppStyle(self.theme)
         self.setStyleSheet(self.theme.stylesheet())
 
