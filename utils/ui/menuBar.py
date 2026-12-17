@@ -4,6 +4,8 @@ from PySide6.QtCore import Signal, Qt
 
 from .base import Theme
 from .sprites import STANDARD_SCALE
+from .elements import WindowControls
+from .frameless import WindowDragger, toggleMaximized
 
 
 class ThemedMenu(QMenu):
@@ -19,7 +21,8 @@ class ThemedMenu(QMenu):
 
 
 class MenuBar(QMenuBar):
-    """File/Edit/View/Mesh. Every File action that mutates project state routes
+    """File/Edit/View/Mesh, and the window's drawn title bar (AppWindow is
+    frameless). Every File action that mutates project state routes
     through AppController so it stays on the same undo/dirty/mesh
     pipeline as everything else - this class never touches a Project or
     Canvas directly.
@@ -113,6 +116,11 @@ class MenuBar(QMenuBar):
         meshMenu = ThemedMenu("Mesh", theme, self)
         self.addMenu(meshMenu)
         meshMenu.addAction("Mesh Settings...").triggered.connect(self.meshSettingsRequested.emit)
+
+        # The menu row is also the window's title bar: its controls at the
+        # right, and dragging (or double-clicking) anywhere but a menu name.
+        self.setCornerWidget(WindowControls(), Qt.TopRightCorner)
+        WindowDragger(self, onDoubleClick=toggleMaximized, canStart=lambda pos: self.actionAt(pos) is None)
 
     def paintEvent(self, event):
         super().paintEvent(event)

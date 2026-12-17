@@ -7,6 +7,7 @@ from PySide6.QtGui import QPixmap, QPainter, QColor, QDoubleValidator
 from .base import *
 from .nineSlice import paintBubble, BUBBLE_BORDER
 from .sprites import sprite, STANDARD_SCALE
+from .frameless import WindowDragger, toggleMaximized
 
 
 class Text(QLabel):
@@ -163,11 +164,33 @@ class Dropdown(QComboBox):
         super().paintEvent(event)
 
 
+class WindowControls(QWidget):
+    """The drawn minimize / maximize / close buttons for whichever window
+    they sit in - only those named in `buttons`."""
+
+    ACTIONS = {
+        "minimize": ("Minimize", lambda window: window.showMinimized()),
+        "maximize": ("Maximize", toggleMaximized),
+        "close": ("Close", lambda window: window.close()),
+    }
+
+    def __init__(self, buttons=("minimize", "maximize", "close"), **kwargs):
+        super().__init__(**kwargs)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(2 * STANDARD_SCALE)
+        for name in buttons:
+            tooltip, action = self.ACTIONS[name]
+            layout.addWidget(SpriteButton(
+                f"window/{name}", tooltip=tooltip, onClick=lambda checked=False, a=action: a(self.window()),
+            ))
+
+
 class _TitleBar(QWidget):
     """A PopupWindow's dark top strip: the title, the close X, and a handle
     for dragging the window around."""
 
-    def __init__(self, title: str, onClose, theme: Theme, **kwargs):
+    def __init__(self, title: str, theme: Theme, **kwargs):
         super().__init__(**kwargs)
         self._fill = QColor(theme.clay950)
         self.setFixedHeight(PopupWindow.TITLE_HEIGHT)
@@ -177,17 +200,13 @@ class _TitleBar(QWidget):
         label.setStyleSheet(f"color: {theme.paper};")
         layout.addWidget(label)
         layout.addStretch(1)
-        layout.addWidget(SpriteButton("window/close", onClick=onClose, tooltip="Close"))
+        layout.addWidget(WindowControls(("close",)))
+        WindowDragger(self)
 
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.fillRect(self.rect(), self._fill)
         painter.end()
-
-    def mousePressEvent(self, event):
-        if event.button() == Qt.LeftButton and self.window().windowHandle() is not None:
-            self.window().windowHandle().startSystemMove()
-        super().mousePressEvent(event)
 
 
 class PopupWindow(QDialog):
@@ -208,7 +227,7 @@ class PopupWindow(QDialog):
         line = STANDARD_SCALE
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
-        outer.addWidget(_TitleBar(title, self.close, theme))
+        outer.addWidget(_TitleBar(title, theme))
         self.body = QVBoxLayout()
         pad = 4 * STANDARD_SCALE
         self.body.setContentsMargins(2 * line + pad, pad, 2 * line + pad, 2 * line + pad)

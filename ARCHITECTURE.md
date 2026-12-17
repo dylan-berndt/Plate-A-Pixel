@@ -509,6 +509,10 @@ concern, not domain state).
     and optional "|": Edit..., the layer +/-, the colour swap.
   - `PopupWindow` — a floating window drawn like the mockup's popups:
     dark title bar with a close X (drag to move), content in `.body`.
+  - `WindowControls` — the drawn minimize/maximize/close buttons, acting
+    on whichever window they sit in. The main window is frameless: its
+    `MenuBar` carries all three and is the drag handle (`WindowDragger`,
+    `frameless.py`), and `EdgeResizer` resizes it from its outer edge.
   - `NumberField` — a typed number in a bubble; Enter/leaving the field
     or a mouse-wheel notch calls `onChange(value)`.
   - `Panel` — flat fill plus black lines on chosen sides: the rail,

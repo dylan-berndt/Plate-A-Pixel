@@ -14,6 +14,7 @@ from .meshSettingsWindow import MeshSettingsWindow
 from .statusBar import StatusBar
 from .settingsWindow import SettingsWindow
 from .elements import Panel, TabBar, ViewModeTabs
+from .frameless import EdgeResizer
 
 
 class AppWindow(QMainWindow):
@@ -55,6 +56,10 @@ class AppWindow(QMainWindow):
         self._settingsWindow = None
 
         self.setWindowTitle("Plate-A-Pixel")
+        # The menu row is the title bar (see MenuBar). The min/max hints keep
+        # the taskbar able to minimize and restore a frameless window.
+        self.setWindowFlags(self.windowFlags() | Qt.FramelessWindowHint | Qt.WindowMinMaxButtonsHint)
+        EdgeResizer(self)
         applyAppStyle(self.theme)
         self.setStyleSheet(self.theme.stylesheet())
 
