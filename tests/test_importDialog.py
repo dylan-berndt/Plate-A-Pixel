@@ -203,3 +203,17 @@ def test_a_new_setting_keeps_the_view_unless_the_size_changes():
     dialog._scaleField.editingFinished.emit()
     dialog.waitForPreview()
     assert preview._zoom is None  # 3 x 3 now: back to fit
+
+def test_a_preview_that_fails_says_so_instead_of_waiting_forever(monkeypatch):
+    from utils.data.imageImport import ImageImport
+
+    def broken(self, settings):
+        raise RuntimeError("out of colors")
+
+    monkeypatch.setattr(ImageImport, "result", broken)
+    dialog = ImportImageDialog(make_pixel_art(block_size=4), "test")
+    dialog.waitForPreview()  # returns: the job reported back
+    assert dialog._worker is None
+    assert dialog._errorText.isVisibleTo(dialog)
+    assert "out of colors" in dialog._errorText.text()
+    assert not dialog._importButton.isEnabled()

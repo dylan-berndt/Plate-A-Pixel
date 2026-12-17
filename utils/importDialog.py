@@ -1,3 +1,5 @@
+import sys
+import traceback
 from copy import deepcopy
 
 import numpy as np
@@ -135,9 +137,11 @@ class _PixelPreview(QWidget):
 
 
 class _PreviewWorker(QThread):
-    """Works out one preview off the UI thread."""
+    """Works out one preview off the UI thread. Always reports back - with
+    pixels None and the error if the work failed - since the dialog waits
+    for this one to finish before starting the next."""
 
-    finishedPreview = Signal(object, object, int, bool)  # settings, pixels, palette size, blocks mix
+    finishedPreview = Signal(object, object, int, bool, str)  # settings, pixels, palette size, blocks mix, error
 
     def __init__(self, importer, settings, parent=None):
         super().__init__(parent)
@@ -145,9 +149,15 @@ class _PreviewWorker(QThread):
         self._settings = settings
 
     def run(self):
-        needsMethod = self._importer.needsMethod(self._settings.scale)
-        palette, colorMap = self._importer.result(self._settings)
-        self.finishedPreview.emit(self._settings, ImageImport._render(palette, colorMap), len(palette), needsMethod)
+        try:
+            needsMethod = self._importer.needsMethod(self._settings.scale)
+            palette, colorMap = self._importer.result(self._settings)
+            pixels = ImageImport._render(palette, colorMap)
+        except Exception as error:
+            traceback.print_exc(file=sys.stderr)
+            self.finishedPreview.emit(self._settings, None, 0, False, str(error) or type(error).__name__)
+            return
+        self.finishedPreview.emit(self._settings, pixels, len(palette), needsMethod, "")
 
 
 class ImportImageDialog(PopupWindow):
@@ -214,6 +224,11 @@ class ImportImageDialog(PopupWindow):
         for detail in (self._ownText, self._gplRow, self._countRow):
             form.addWidget(detail)
         form.addStretch(1)
+
+        self._errorText = self._leftText("")
+        self._errorText.setWordWrap(True)
+        self._errorText.setVisible(False)
+        form.addWidget(self._errorText)
 
         self._importButton = BubbleButton("Import", onClick=self._import, theme=theme)
         form.addWidget(row(None, BubbleButton("Cancel", onClick=self.reject, theme=theme), self._importButton))
@@ -293,7 +308,7 @@ class ImportImageDialog(PopupWindow):
         self._worker.finishedPreview.connect(self._showPreview)
         self._worker.start()
 
-    def _showPreview(self, settings, pixels, paletteSize, needsMethod):
+    def _showPreview(self, settings, pixels, paletteSize, needsMethod, error):
         self._worker.wait()
         self._worker.deleteLater()
         self._worker = None
@@ -301,6 +316,10 @@ class ImportImageDialog(PopupWindow):
             self._pending = False
             self._recompute()
             return
+        self._errorText.setText(f"Couldn't make a preview: {error}")
+        self._errorText.setVisible(bool(error))
+        if pixels is None:
+            return  # Import stays off: there's nothing to import
         self._shown = settings
         self._preview.setPixels(pixels)
         self._methodControl.setEnabled(needsMethod)  # off when every block is one color
