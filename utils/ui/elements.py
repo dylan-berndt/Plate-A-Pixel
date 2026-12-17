@@ -247,8 +247,9 @@ class _TitleBar(QWidget):
 class PopupWindow(QDialog):
     """A small floating window drawn like the mockup's popups (Mesh
     Settings): a dark title bar with a close X - drag it to move the
-    window - over a flat body inside a black and then a white line. Put the
-    content in `body`, a QVBoxLayout. Not modal; Escape closes it."""
+    window - over a flat body, the whole window, title bar included,
+    inside a black and then a white line. Put the content in `body`, a
+    QVBoxLayout. Not modal; Escape closes it."""
 
     TITLE_HEIGHT = 12 * STANDARD_SCALE
 
@@ -259,23 +260,26 @@ class PopupWindow(QDialog):
         self._colors = [QColor(theme.paper), QColor(theme.ink), QColor(theme.clay400)]
 
         outer = QVBoxLayout(self)
-        line = STANDARD_SCALE
-        outer.setContentsMargins(0, 0, 0, 0)
+        frame = 2 * STANDARD_SCALE  # the white line and the black one
+        # The frame runs all the way round, title bar included: the bar
+        # sits inside it at its full height, so the window is that much
+        # taller and the title and close X sit in from the outline.
+        outer.setContentsMargins(frame, frame, frame, frame)
         outer.setSpacing(0)
         outer.addWidget(_TitleBar(title, theme))
         self.body = QVBoxLayout()
         pad = 4 * STANDARD_SCALE
-        self.body.setContentsMargins(2 * line + pad, pad, 2 * line + pad, 2 * line + pad)
+        self.body.setContentsMargins(pad, pad, pad, pad)
         self.body.setSpacing(4 * STANDARD_SCALE)
         outer.addLayout(self.body, 1)
 
     def paintEvent(self, event):
-        # White outside, black inside, then the body - the title bar paints
-        # over the top of all three.
+        # White outside, black inside, then the body; the title bar paints
+        # over the top of the body.
         painter = QPainter(self)
         for inset, color in enumerate(self._colors):
             d = inset * STANDARD_SCALE
-            painter.fillRect(self.rect().adjusted(d, 0, -d, -d), color)
+            painter.fillRect(self.rect().adjusted(d, d, -d, -d), color)
         painter.end()
 
 
