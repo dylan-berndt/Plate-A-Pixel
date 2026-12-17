@@ -4,6 +4,7 @@ from ..tools.tool import ToolRegistry
 from ..tools.wandTool import WandTool
 from ..tools.brushSelectTool import BrushSelectTool
 from ..tools.paintState import PaintState
+from ..data.canvas import NOTHING
 from ..tools.paintTools import (
     BrushColorTool, BucketColorTool, EyedropperColorTool,
     BrushLayerTool, BucketLayerTool, EyedropperLayerTool,
@@ -84,7 +85,8 @@ class ToolController(QObject):
         """Moves what the active paint tool draws with by `delta`: the
         primary color to a neighbour in palette order (stopping at either
         end) for a color tool, the layer number for a layer tool. Nothing
-        for the selection tools, or for a color tool with no project open."""
+        for the selection tools, or for a color tool with no project open.
+        "Nothing" comes first in the order, as on the palette grid."""
         tool = self.registry.activeTool
         if tool is None:
             return
@@ -93,7 +95,7 @@ class ToolController(QObject):
             if controller is None:
                 return
             palette = controller.project.canvas.palette
-            self.paintState.setColor(min(len(palette) - 1, max(0, self.paintState.colorFor(palette) + delta)))
+            self.paintState.setColor(min(len(palette) - 1, max(NOTHING, self.paintState.colorFor(palette) + delta)))
         elif "layer" in tool.paintInputs:
             self.paintState.setLayer(self.paintState.layer + delta)
 

@@ -325,9 +325,9 @@ def test_render_image_reflects_painting_and_recoloring(canvas):
 
     rendered = canvas.renderImage()
 
-    assert rendered.shape == canvas.image.shape
+    assert rendered.shape == canvas.image.shape[:2] + (4,)  # RGBA
     assert rendered.dtype == np.uint8
-    assert tuple(rendered[0, 0]) == (1, 2, 3)
+    assert tuple(rendered[0, 0]) == (1, 2, 3, 255)
     assert tuple(canvas.image[0, 0]) != (1, 2, 3)  # `image` is import-time only
 
 

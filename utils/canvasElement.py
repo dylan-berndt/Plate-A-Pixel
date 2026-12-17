@@ -326,11 +326,11 @@ class CanvasArtist(QWidget):
 
     def _paintImage(self, painter: QPainter, canvas, cell, origin):
         rows, cols = canvas.map.shape
-        # canvas.map indexes into the palette; palette.colors[map] broadcasts
-        # that into an (rows, cols, 3) RGB grid reflecting any live recolor.
-        rgb = np.ascontiguousarray(canvas.palette.colors[canvas.map], dtype=np.uint8)
-        self._imageBuffer = rgb  # keep alive - QImage doesn't copy the buffer it wraps
-        image = QImage(rgb.data, cols, rows, rgb.strides[0], QImage.Format_RGB888)
+        # Every pixel's palette color, reflecting any live recolor, with
+        # NOTHING pixels transparent over the checkerboard.
+        rgba = np.ascontiguousarray(canvas.renderImage())
+        self._imageBuffer = rgba  # keep alive - QImage doesn't copy the buffer it wraps
+        image = QImage(rgba.data, cols, rows, rgba.strides[0], QImage.Format_RGBA8888)
         target = QRectF(origin.x(), origin.y(), cell * cols, cell * rows)
         painter.drawImage(target, image)
 
@@ -739,8 +739,11 @@ class LayerCanvasArtist(CanvasArtist):
         layers = canvas.layers
         assigned = layers >= 1
 
-        rgb = np.empty((rows, cols, 3), dtype=np.uint8)
-        rgb[..., 0], rgb[..., 1], rgb[..., 2] = self._hexToRgb(self._theme.clay300)
+        rgba = np.empty((rows, cols, 4), dtype=np.uint8)
+        rgba[..., 0], rgba[..., 1], rgba[..., 2] = self._hexToRgb(self._theme.clay300)
+        # A NOTHING pixel isn't there at all: transparent over the
+        # checkerboard, unlike a colored pixel with no height yet.
+        rgba[..., 3] = np.where(canvas.map == NOTHING, 0, 255)
 
         self._layerRange = None
         if assigned.any():
@@ -753,10 +756,10 @@ class LayerCanvasArtist(CanvasArtist):
                 (self.LOW_GRAY + (vals - lo) * ((self.HIGH_GRAY - self.LOW_GRAY) / span)).astype(np.uint8)
             )
             for channel in range(3):
-                rgb[..., channel][assigned] = gray
+                rgba[..., channel][assigned] = gray
 
-        self._imageBuffer = rgb  # keep alive - QImage doesn't copy the buffer it wraps
-        image = QImage(rgb.data, cols, rows, rgb.strides[0], QImage.Format_RGB888)
+        self._imageBuffer = rgba  # keep alive - QImage doesn't copy the buffer it wraps
+        image = QImage(rgba.data, cols, rows, rgba.strides[0], QImage.Format_RGBA8888)
         target = QRectF(origin.x(), origin.y(), cell * cols, cell * rows)
         painter.drawImage(target, image)
 

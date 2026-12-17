@@ -32,21 +32,36 @@ def test_replace_palette_keeps_pixels_on_their_colors():
     assert np.array_equal(canvas.renderImage(), before)
 
 
-def test_replace_palette_moves_a_deleted_colors_pixels_to_the_nearest_color():
+def test_replace_palette_leaves_a_deleted_colors_pixels_as_nothing():
+    from utils.data.canvas import NOTHING
     canvas = _canvas()
     old = deepcopy(canvas.palette)
     used = int(canvas.map.flat[0])
+    deletedPixels = canvas.map == used
+    canvas.layers[:] = 3
     palette = deepcopy(old)
     palette.remove(used)
     sources = [i for i in range(len(old)) if i != used]
     remap = canvas.replacePalette(palette, sources)
 
-    nearest = palette.nearestIndex(old[used].color)
-    assert remap[used] == nearest
+    assert remap[used] == NOTHING
     for oldIndex in sources:
         assert remap[oldIndex] == sources.index(oldIndex)
+    assert (canvas.map[deletedPixels] == NOTHING).all()
+    assert (canvas.layers[deletedPixels] == -1).all()  # gone, height and all
+    assert (canvas.layers[~deletedPixels] == 3).all()
     assert canvas.map.max() < len(palette)
-    assert int(canvas.map.flat[0]) == nearest
+    assert (canvas.renderImage()[deletedPixels, 3] == 0).all()
+
+
+def test_replace_palette_keeps_nothing_pixels_nothing():
+    from utils.data.canvas import NOTHING
+    canvas = _canvas()
+    canvas.map[0, 0] = NOTHING
+    palette = deepcopy(canvas.palette)
+    palette.add((1, 2, 3), "New")
+    canvas.replacePalette(palette, list(range(len(palette) - 1)) + [None])
+    assert canvas.map[0, 0] == NOTHING
 
 
 def test_palette_add_remove_and_nearest():

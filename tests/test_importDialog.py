@@ -34,7 +34,7 @@ def test_import_builds_the_canvas_the_preview_showed():
     dialog = _dialog(make_pixel_art(block_size=4))
     dialog._import()
     assert dialog.canvas is not None
-    assert np.array_equal(dialog.canvas.renderImage(), np.array(GRID, dtype=np.uint8))
+    assert np.array_equal(dialog.canvas.renderImage()[..., :3], np.array(GRID, dtype=np.uint8))
 
 
 def test_a_larger_block_size_turns_the_method_on_and_shrinks_the_result():

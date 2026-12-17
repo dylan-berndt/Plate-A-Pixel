@@ -7,6 +7,7 @@ from PIL import Image
 
 from utils.controllers.appController import AppController
 from utils.controllers.keymapController import KeymapController
+from utils.data.canvas import NOTHING
 from utils.data.preferences import Preferences, COMMANDS
 from .fixtures import make_pixel_art, RED, GREEN
 
@@ -158,6 +159,8 @@ def test_next_and_previous_step_the_primary_color_in_palette_order(app):
     assert tc.paintState.color == len(palette) - 1  # stops at the end
     for _ in range(len(palette) + 2):
         _trigger(app, "previousPaint")
+    assert tc.paintState.color == NOTHING  # "nothing" comes first, as on the grid
+    _trigger(app, "nextPaint")
     assert tc.paintState.color == 0
     assert tc.paintState.secondaryColor == 2  # untouched
 

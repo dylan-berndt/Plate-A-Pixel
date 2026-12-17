@@ -27,7 +27,7 @@ def test_own_colors_map_every_pixel_exactly():
     canvas = importer.canvas(importer.defaults())
     assert canvas.scale == 2
     assert len(canvas.palette) == 3
-    assert np.array_equal(canvas.renderImage(), _grid())
+    assert np.array_equal(canvas.renderImage()[..., :3], _grid())
     assert all(entry.name for entry in canvas.palette)  # auto-named
     assert (canvas.layers == -1).all()
 

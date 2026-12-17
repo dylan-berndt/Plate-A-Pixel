@@ -16,43 +16,69 @@ def hexColor(color):
     return f"#{r:02x}{g:02x}{b:02x}"
 
 
-def _paintSwatches(painter, swatches, frame, shadowColor):
-    """`swatches` as (QRect, color) pairs: one drop shadow under them all,
-    then each color in the drawn `frame`. A swatch's shadow is moved by
-    SHADOW and one art pixel larger, so neighbours' shadows join up."""
+NOTHING_TIP = "Nothing (erases the pixel)"
+
+
+def _paintNothing(painter, rect, theme):
+    """The "nothing" color: the canvas's checkerboard, in two-art-pixel
+    checks, as what shows through a pixel that isn't there."""
+    painter.fillRect(rect, QColor(theme.paper))
+    check = 2 * STANDARD_SCALE
+    light = QColor(theme.clay200)
+    for y in range(0, rect.height(), check):
+        for x in range((y // check) % 2 * check, rect.width(), 2 * check):
+            painter.fillRect(QRect(rect.x() + x, rect.y() + y, check, check).intersected(rect), light)
+
+
+def _paintSwatches(painter, swatches, frame, shadowColor, theme):
+    """`swatches` as (QRect, color) pairs, color None for "nothing": one
+    drop shadow under them all, then each color in the drawn `frame`. A
+    swatch's shadow is moved by SHADOW and one art pixel larger, so
+    neighbours' shadows join up."""
     grow = STANDARD_SCALE
     for rect, _ in swatches:
         painter.fillRect(rect.translated(SHADOW, SHADOW).adjusted(0, 0, grow, grow), shadowColor)
     for rect, color in swatches:
-        painter.fillRect(rect, color)
+        if color is None:
+            _paintNothing(painter, rect, theme)
+        else:
+            painter.fillRect(rect, color)
         painter.drawPixmap(rect.topLeft(), frame)
 
 
 class SwatchGrid(QWidget):
     """The palette's colors as a grid of small drawn swatches, as many
-    columns as fit. Left click calls `onSelect(index, False)` (primary),
-    right click `onSelect(index, True)` (secondary). Hovering shows the
-    color's name."""
+    columns as fit, after a "nothing" swatch (a checkerboard - painting it
+    erases pixels, see Canvas.NOTHING) once there are colors. Left click
+    calls `onSelect(index, False)` (primary), right click `onSelect(index,
+    True)` (secondary), with NOTHING for the nothing swatch. Hovering shows
+    the color's name."""
 
     MIN_COLUMNS = 5
 
     def __init__(self, onSelect=None, theme: Theme = None, **kwargs):
         super().__init__(**kwargs)
-        theme = theme or Theme()
+        self._theme = theme or Theme()
         self._onSelect = onSelect
         self._frame = sprite("palette/swatch_small", STANDARD_SCALE)
         self._cell = self._frame.width() + STANDARD_SCALE  # one art pixel between swatches
-        self._shadowColor = QColor(theme.clay500)
-        self._colors = []
+        self._shadowColor = QColor(self._theme.clay500)
+        self._colors = []  # by slot: None (nothing) first, then the palette's
         self._names = []
         self.setMinimumWidth(self.MIN_COLUMNS * self._cell + SHADOW)
 
     def setColors(self, entries):
         """entries: (color, name) pairs, color an (r, g, b) triple."""
-        self._colors = [QColor(hexColor(color)) for color, _ in entries]
-        self._names = [name for _, name in entries]
+        nothing = [None] if entries else []
+        self._colors = nothing + [QColor(hexColor(color)) for color, _ in entries]
+        self._names = [NOTHING_TIP] * len(nothing) + [name or "Unnamed" for _, name in entries]
         self._fitHeight()
         self.update()
+
+    @staticmethod
+    def _colorIndex(slot):
+        """The palette index a slot stands for: slot 0 is NOTHING."""
+        return slot - 1
 
     def _columns(self):
         return max(1, (self.width() - SHADOW) // self._cell)
@@ -69,16 +95,23 @@ class SwatchGrid(QWidget):
         row, column = divmod(index, self._columns())
         return QRect(column * self._cell, row * self._cell, self._frame.width(), self._frame.height())
 
-    def indexAt(self, pos):
-        for index in range(len(self._colors)):
-            if self._rect(index).contains(pos):
-                return index
+    def _slotAt(self, pos):
+        for slot in range(len(self._colors)):
+            if self._rect(slot).contains(pos):
+                return slot
         return None
+
+    def indexAt(self, pos):
+        """The palette index under `pos` - NOTHING on the nothing swatch -
+        or None off the swatches."""
+        slot = self._slotAt(pos)
+        return None if slot is None else self._colorIndex(slot)
 
     def paintEvent(self, event):
         painter = QPainter(self)
         _paintSwatches(
             painter, [(self._rect(i), color) for i, color in enumerate(self._colors)], self._frame, self._shadowColor,
+            self._theme,
         )
         painter.end()
 
@@ -92,9 +125,9 @@ class SwatchGrid(QWidget):
 
     def event(self, event):
         if event.type() == QEvent.ToolTip:
-            index = self.indexAt(event.pos())
-            if index is not None:
-                QToolTip.showText(event.globalPos(), self._names[index] or "Unnamed", self)
+            slot = self._slotAt(event.pos())
+            if slot is not None:
+                QToolTip.showText(event.globalPos(), self._names[slot], self)
             else:
                 QToolTip.hideText()
             return True
@@ -103,21 +136,22 @@ class SwatchGrid(QWidget):
 
 class CurrentColors(QWidget):
     """The primary and secondary colors, as two large drawn swatches on one
-    shadow. Display only."""
+    shadow - a checkerboard for "nothing". Display only."""
 
     GAP = 3 * STANDARD_SCALE
 
     def __init__(self, theme: Theme = None, **kwargs):
         super().__init__(**kwargs)
-        theme = theme or Theme()
+        self._theme = theme or Theme()
         self._frame = sprite("palette/swatch_large", STANDARD_SCALE)
-        self._shadowColor = QColor(theme.clay500)
-        self._colors = [QColor(theme.paper), QColor(theme.paper)]
+        self._shadowColor = QColor(self._theme.clay500)
+        self._colors = [QColor(self._theme.paper), QColor(self._theme.paper)]
         size = self._frame.size()
         self.setFixedSize(2 * size.width() + self.GAP + SHADOW + STANDARD_SCALE, size.height() + SHADOW + STANDARD_SCALE)
 
-    def setColors(self, primary: str, secondary: str):
-        self._colors = [QColor(primary), QColor(secondary)]
+    def setColors(self, primary, secondary):
+        """Each a color name ("#rrggbb"), or None for "nothing"."""
+        self._colors = [None if color is None else QColor(color) for color in (primary, secondary)]
         self.update()
 
     def paintEvent(self, event):
@@ -129,6 +163,9 @@ class CurrentColors(QWidget):
         painter.fillRect(rects[0].united(rects[1]).translated(SHADOW, SHADOW).adjusted(0, 0, STANDARD_SCALE, STANDARD_SCALE),
                          self._shadowColor)
         for rect, color in zip(rects, self._colors):
-            painter.fillRect(rect, color)
+            if color is None:
+                _paintNothing(painter, rect, self._theme)
+            else:
+                painter.fillRect(rect, color)
             painter.drawPixmap(rect.topLeft(), self._frame)
         painter.end()

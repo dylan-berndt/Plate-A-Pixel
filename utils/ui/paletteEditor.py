@@ -259,7 +259,8 @@ class PaletteEditorWindow(PopupWindow):
         self._controller = controller
         self._load()
         if self._palette is not None and len(self._palette):
-            self._select(self._paintState.colorFor(self._palette))
+            # "Nothing" isn't a palette entry to edit: start on the first color.
+            self._select(max(0, self._paintState.colorFor(self._palette)))
 
     def _load(self):
         palette = self._controller.project.canvas.palette if self._controller is not None else None
@@ -273,10 +274,11 @@ class PaletteEditorWindow(PopupWindow):
             return
         primary, secondary = self._paintState.color, self._paintState.secondaryColor
         remap = self._controller.canvasController.replacePalette(deepcopy(self._palette), list(self._sources))
-        # The paint tools keep drawing with the same colors, wherever they moved.
-        if primary < len(remap):
+        # The paint tools keep drawing with the same colors, wherever they
+        # moved - NOTHING if that color was deleted, and NOTHING stays NOTHING.
+        if 0 <= primary < len(remap):
             self._paintState.setColor(remap[primary])
-        if secondary < len(remap):
+        if 0 <= secondary < len(remap):
             self._paintState.setSecondaryColor(remap[secondary])
         self._load()
 
