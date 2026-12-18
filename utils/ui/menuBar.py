@@ -129,10 +129,13 @@ class MenuBar(QMenuBar):
 
         # The menu row is also the window's title bar: its controls at the
         # right, and dragging (or double-clicking) anywhere but a menu name.
-        # As drawn: the row is 10 art pixels tall, the controls 2 down from its top.
+        # The row is 10 art pixels tall; the controls sit level with the names.
         self.setFixedHeight(self.HEIGHT)
         controls = WindowControls()
-        controls.setContentsMargins(0, 2 * STANDARD_SCALE, 0, 0)
+        # On the same rows as the menu names and their "|" (TEXT_TOP): the
+        # 5-pixel controls in the 10-pixel row, as near centred as the pixel
+        # grid allows.
+        controls.setContentsMargins(0, self.TEXT_TOP, 0, 0)
         self.setCornerWidget(controls, Qt.TopRightCorner)
         WindowDragger(self, onDoubleClick=toggleMaximized, canStart=lambda pos: self.actionAt(pos) is None)
 
