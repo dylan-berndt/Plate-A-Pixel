@@ -1,5 +1,7 @@
 import os
 
+import numpy as np
+
 # OBJ has no field for units at all - no header, no declaration, nothing a
 # slicer can read. Coordinates are just numbers. A slicer's "inches or mm?"
 # prompt is a heuristic off the bounding box size: a 1-unit-wide pixel cell
@@ -33,7 +35,7 @@ def writeObj(triangles, path, cellWidth=MM_PER_UNIT, cellHeight=MM_PER_UNIT):
 def unnamedColorIndices(palette):
     """Palette indices with no name set. Export names each printed part
     after its color's layer name (see exportMeshObjs) - an unnamed color
-    would produce a meaningless "_partN.obj" filename, so both the save
+    would produce a meaningless ".obj" filename, so both the save
     guard and the export flow check this before doing anything (see
     MenuBar._blockedByUnnamedColors and the export window)."""
     return [i for i, entry in enumerate(palette) if not entry.name]
@@ -52,15 +54,16 @@ def duplicateColorNames(palette):
 
 
 def exportMeshObjs(mesh, outputDir, cellWidth=MM_PER_UNIT, cellHeight=MM_PER_UNIT):
-    """Write one OBJ file per disconnected component in mesh.meshes (a
-    color rarely ends up as a single physically connected piece - see
-    Mesh.pieces), flat into outputDir - the destination the user
-    already named via the export window, so this doesn't invent a
-    subfolder of its own - named after its color's own layer name:
-    "{layerName}_part{N}.obj". The base plate (mesh.meshes' last entry -
-    see Mesh._calculateMesh) always uses "base", since it isn't a
-    palette entry and so has no name of its own. Returns the list of
-    file paths written.
+    """Write one OBJ file per color, flat into outputDir - the destination
+    the user already named via the export window, so this doesn't invent a
+    subfolder of its own - named after the color's own layer name:
+    "{layerName}.obj". A color rarely ends up as a single physically
+    connected piece (see Mesh.pieces); all of its pieces go into its one
+    file, in place, so a slicer opens the whole color as one object (and
+    can split it into parts again if wanted). The base plate (mesh.meshes'
+    last entry - see Mesh._calculateMesh) is "base.obj", since it isn't a
+    palette entry and so has no name of its own. A color with no pieces
+    writes no file. Returns the list of file paths written.
 
     Every real color needs a name before this can produce a sane result
     (see unnamedColorIndices/duplicateColorNames) - that's enforced by
@@ -72,12 +75,10 @@ def exportMeshObjs(mesh, outputDir, cellWidth=MM_PER_UNIT, cellHeight=MM_PER_UNI
     palette = mesh.canvas.palette
     for colorIndex, components in enumerate(mesh.meshes):
         layerName = palette[colorIndex].name if colorIndex < len(palette) else "base"
-
-        for partIndex, triangles in enumerate(components):
-            if len(triangles) == 0:
-                continue
-            filename = f"{layerName}_part{partIndex}.obj"
-            path = os.path.join(outputDir, filename)
-            writeObj(triangles, path, cellWidth=cellWidth, cellHeight=cellHeight)
-            paths.append(path)
+        parts = [triangles for triangles in components if len(triangles)]
+        if not parts:
+            continue
+        path = os.path.join(outputDir, f"{layerName}.obj")
+        writeObj(np.concatenate(parts), path, cellWidth=cellWidth, cellHeight=cellHeight)
+        paths.append(path)
     return paths

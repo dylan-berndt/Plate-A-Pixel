@@ -37,7 +37,7 @@ def test_write_obj_face_indices_are_valid_and_one_indexed(tmp_path):
     assert indices == [1, 2, 3]
 
 
-def test_export_mesh_objs_writes_one_file_per_disconnected_component(tmp_path):
+def test_export_mesh_objs_writes_one_file_per_color_with_all_its_pieces(tmp_path):
     img = np.zeros((4, 8, 3), dtype=np.uint8)
     img[:, :4] = (30, 30, 200)
     img[:, 4:] = (200, 30, 30)
@@ -53,8 +53,14 @@ def test_export_mesh_objs_writes_one_file_per_disconnected_component(tmp_path):
 
     paths = exportMeshObjs(mesh, str(tmp_path))
 
-    totalComponents = sum(len(components) for components in mesh.meshes)
-    assert len(paths) == totalComponents
+    # One file per color that has any pieces - all of its pieces in it.
+    colorsWithPieces = [i for i, components in enumerate(mesh.meshes) if any(len(c) for c in components)]
+    assert len(paths) == len(colorsWithPieces)
+    blue = int(canvas.map[0, 0])
+    assert len(mesh.meshes[blue]) > 1  # several separate blue pieces...
+    bluePath = [p for p in paths if p.endswith(canvas.palette[blue].name + ".obj")][0]
+    faces = sum(1 for line in open(bluePath) if line.startswith("f "))
+    assert faces * 3 == sum(len(c) for c in mesh.meshes[blue])  # ...all in its one file
     for path in paths:
         assert path.endswith(".obj")
         content = open(path).read()
@@ -75,8 +81,9 @@ def test_export_mesh_objs_names_each_file_after_its_color_layer_name(tmp_path):
 
     paths = exportMeshObjs(mesh, str(tmp_path))
 
-    assert any(p.endswith("Wing Base_part0.obj") for p in paths)
-    assert (tmp_path / "Wing Base_part0.obj").exists()
+    assert any(p.endswith("Wing Base.obj") for p in paths)
+    assert (tmp_path / "Wing Base.obj").exists()
+    assert not any("_part" in p for p in paths)
 
 
 def test_export_mesh_objs_writes_flat_into_outputdir_no_subfolders(tmp_path):
@@ -111,9 +118,9 @@ def test_export_mesh_objs_names_the_base_plate_base(tmp_path):
 
     paths = exportMeshObjs(mesh, str(tmp_path))
 
-    assert any(p.endswith("base_part0.obj") for p in paths)
+    assert (tmp_path / "base.obj").exists()
     # never confused with a real color's own name
-    assert not any("Wing Base" in p and "base_part" in p for p in paths)
+    assert sorted(os.path.basename(p) for p in paths) == ["Wing Base.obj", "base.obj"]
 
 
 def test_unnamed_color_indices_finds_every_entry_without_a_name(tmp_path):
@@ -170,4 +177,4 @@ def test_export_mesh_objs_skips_empty_components(tmp_path):
     paths = exportMeshObjs(FakeMesh(), str(tmp_path))
 
     assert len(paths) == 1
-    assert paths[0].endswith("base_part0.obj")  # index 1 is past the 1-entry palette
+    assert paths[0].endswith("base.obj")  # index 1 is past the 1-entry palette
