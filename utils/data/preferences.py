@@ -39,6 +39,17 @@ COMMANDS = [
     Command("brushSizeDown", "Brush Size Down", "-"),
     Command("nextPaint", "Next Color / Layer", "]"),
     Command("previousPaint", "Previous Color / Layer", "["),
+    # The views, side by side under the left hand.
+    Command("viewCanvas", "Canvas View", "Z"),
+    Command("viewLayer", "Layer View", "X"),
+    Command("viewMesh", "Mesh View", "C"),
+    # The tools, by the letters most paint programs use. Brush, bucket and
+    # eyedropper pick the color or layer version for the view you're on.
+    Command("toolBrush", "Brush", "B"),
+    Command("toolBucket", "Bucket", "G"),
+    Command("toolEyedropper", "Eyedropper", "I"),
+    Command("toolSelectBrush", "Selection Brush", "S"),
+    Command("toolSelectBucket", "Selection Bucket (Wand)", "W"),
 ]
 
 _COMMANDS_BY_ID = {command.id: command for command in COMMANDS}

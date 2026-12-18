@@ -77,6 +77,7 @@ class AppWindow(QMainWindow):
         # so the window holds their actions for them to fire.
         for commandId in appController.keymapController.TOOL_COMMANDS:
             self.addAction(appController.keymapController.actions[commandId])
+        appController.toolController.viewRequested.connect(self.showView)
 
         central = QWidget()
         rootLayout = QVBoxLayout(central)
@@ -258,6 +259,15 @@ class AppWindow(QMainWindow):
         # See _installPage - switching pages can disturb stacking order
         # the same way installing one can.
         self._viewModeTabs.raise_()
+        # The tool shortcuts follow the view, and a color/layer tool
+        # switches to its counterpart (see ToolController.setView).
+        self._appController.toolController.setView(mode)
+
+    def showView(self, mode):
+        """Shows `mode` ("Canvas", "Layer" or "Mesh") as if its tab were
+        clicked - the Z/X/C shortcuts (ToolController.viewRequested)."""
+        self._viewModeTabs.setActive(mode)
+        self._setViewMode(mode)
 
     def setExportHandler(self, handler):
         """`handler` is called with no arguments when File > Export is

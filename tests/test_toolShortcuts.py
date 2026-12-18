@@ -218,3 +218,72 @@ def test_the_main_window_holds_the_tool_shortcuts(app):
     window = AppWindow(app)
     for commandId in KeymapController.TOOL_COMMANDS:
         assert app.keymapController.actions[commandId] in window.actions()
+
+
+# -- view and tool shortcuts ---------------------------------------------------------------
+
+@pytest.mark.parametrize("view, expected", [
+    ("Canvas", ("brushColor", "bucketColor", "eyedropperColor")),
+    ("Layer", ("brushLayer", "bucketLayer", "eyedropperLayer")),
+    ("Mesh", ("brushColor", "bucketColor", "eyedropperColor")),
+])
+def test_brush_bucket_eyedropper_keys_pick_the_tool_for_the_view(app, view, expected):
+    tc = app.toolController
+    tc.view = view
+    picked = []
+    for command in ("toolBrush", "toolBucket", "toolEyedropper"):
+        _trigger(app, command)
+        picked.append(tc.registry.activeTool.name)
+    assert tuple(picked) == expected
+
+
+def test_selection_keys_pick_the_selection_tools_on_any_view(app):
+    tc = app.toolController
+    for view in ("Canvas", "Layer"):
+        tc.view = view
+        _trigger(app, "toolSelectBrush")
+        assert tc.registry.activeTool.name == "brushSelect"
+        _trigger(app, "toolSelectBucket")
+        assert tc.registry.activeTool.name == "wand"
+
+
+def test_changing_view_carries_a_paint_tool_to_its_counterpart(app):
+    tc = app.toolController
+    tc.setActiveTool("bucketColor")
+    tc.setView("Layer")
+    assert tc.registry.activeTool.name == "bucketLayer"
+    tc.setView("Mesh")
+    assert tc.registry.activeTool.name == "bucketLayer"  # Mesh leaves it be
+    tc.setView("Canvas")
+    assert tc.registry.activeTool.name == "bucketColor"
+    tc.setActiveTool("wand")
+    tc.setView("Layer")
+    assert tc.registry.activeTool.name == "wand"  # works on both: stays
+
+
+def test_view_keys_switch_the_windows_view_and_its_tabs(app):
+    from utils.ui.appWindow import AppWindow
+    window = AppWindow(app)
+    window._appController.keymapController = app.keymapController
+    for command, view, index in (("viewLayer", "Layer", 1), ("viewMesh", "Mesh", 2), ("viewCanvas", "Canvas", 0)):
+        _trigger(app, command)
+        assert window._centerStack.currentIndex() == index
+        assert window._viewModeTabs._active == view
+        assert app.toolController.view == view
+
+
+def test_clicking_a_view_tab_tells_the_tools_too(app):
+    from utils.ui.appWindow import AppWindow
+    window = AppWindow(app)
+    app.toolController.setActiveTool("brushColor")
+    window._viewModeTabs._select("Layer")
+    assert app.toolController.view == "Layer"
+    assert app.toolController.registry.activeTool.name == "brushLayer"
+
+
+def test_view_and_tool_keys_default_to_zxc_and_bgisw():
+    defaults = {command.id: command.default for command in COMMANDS}
+    assert [defaults[k] for k in ("viewCanvas", "viewLayer", "viewMesh")] == ["Z", "X", "C"]
+    assert [defaults[k] for k in ("toolBrush", "toolBucket", "toolEyedropper", "toolSelectBrush",
+                                  "toolSelectBucket")] == ["B", "G", "I", "S", "W"]
+    assert len({c.default for c in COMMANDS if c.default}) == len([c for c in COMMANDS if c.default])  # no clashes

@@ -42,6 +42,18 @@ class ToolController(QObject):
     # keyboard shortcut - see stepBrushSize), so the bar shows it.
     toolOptionsChanged = Signal(object)  # Tool
     paintStateChanged = Signal()
+    # A shortcut asked for the Canvas/Layer/Mesh view; AppWindow shows it.
+    viewRequested = Signal(str)
+
+    VIEWS = ("Canvas", "Layer", "Mesh")
+    # Each paint action's (color, layer) tool: the one for the view you're
+    # on, since the color brush and bucket only work on the Canvas view and
+    # the layer ones on the Layer view (see Tool.pane).
+    PANE_TOOLS = {
+        "brush": ("brushColor", "brushLayer"),
+        "bucket": ("bucketColor", "bucketLayer"),
+        "eyedropper": ("eyedropperColor", "eyedropperLayer"),
+    }
 
     def __init__(self, appController, parent=None):
         super().__init__(parent)
@@ -63,10 +75,44 @@ class ToolController(QObject):
         self._gestureController = None
         self._gestureOpen = False
         self._gestureStarted = False
+        self.view = "Canvas"
 
     def setActiveTool(self, name):
         self.registry.setActiveTool(name)
         self.activeToolChanged.emit(self.registry.activeTool)
+
+    # -- views and the tool shortcuts ------------------------------------------
+
+    def _paneTool(self, action):
+        color, layer = self.PANE_TOOLS[action]
+        return layer if self.view == "Layer" else color
+
+    def selectAction(self, action):
+        """The tool shortcuts B/G/I: `action` ("brush", "bucket" or
+        "eyedropper") for the view you're on - the layer version on the
+        Layer view, the color version on Canvas (and Mesh)."""
+        self.setActiveTool(self._paneTool(action))
+
+    def requestView(self, view):
+        """The view shortcuts Z/X/C: asks AppWindow to show `view`."""
+        if view in self.VIEWS:
+            self.viewRequested.emit(view)
+
+    def setView(self, view):
+        """AppWindow tells this which view is showing, however it got there.
+        A color or layer paint tool follows to its counterpart for the new
+        view - brush stays brush - so the tool in hand works there. Mesh
+        keeps the current tool (no paint tool works on it)."""
+        self.view = view
+        if view == "Mesh":
+            return
+        active = self.registry.activeTool
+        for action, names in self.PANE_TOOLS.items():
+            if active is not None and active.name in names:
+                wanted = self._paneTool(action)
+                if wanted != active.name:
+                    self.setActiveTool(wanted)
+                return
 
     def stepBrushSize(self, delta):
         """Grows (or with a negative `delta`, shrinks) the active tool's

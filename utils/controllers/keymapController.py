@@ -61,11 +61,23 @@ class KeymapController(QObject):
         "brushSizeDown": lambda app: app.toolController.stepBrushSize(-1),
         "nextPaint": lambda app: app.toolController.stepPaintValue(1),
         "previousPaint": lambda app: app.toolController.stepPaintValue(-1),
+        "viewCanvas": lambda app: app.toolController.requestView("Canvas"),
+        "viewLayer": lambda app: app.toolController.requestView("Layer"),
+        "viewMesh": lambda app: app.toolController.requestView("Mesh"),
+        "toolBrush": lambda app: app.toolController.selectAction("brush"),
+        "toolBucket": lambda app: app.toolController.selectAction("bucket"),
+        "toolEyedropper": lambda app: app.toolController.selectAction("eyedropper"),
+        "toolSelectBrush": lambda app: app.toolController.setActiveTool("brushSelect"),
+        "toolSelectBucket": lambda app: app.toolController.setActiveTool("wand"),
     }
 
     # Commands no menu lists: AppWindow adds their actions to itself so
     # their shortcuts still fire.
-    TOOL_COMMANDS = ("brushSizeUp", "brushSizeDown", "nextPaint", "previousPaint")
+    TOOL_COMMANDS = (
+        "brushSizeUp", "brushSizeDown", "nextPaint", "previousPaint",
+        "viewCanvas", "viewLayer", "viewMesh",
+        "toolBrush", "toolBucket", "toolEyedropper", "toolSelectBrush", "toolSelectBucket",
+    )
 
     def __init__(self, appController, preferences: Preferences = None, parent=None):
         super().__init__(parent)
