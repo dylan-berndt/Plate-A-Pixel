@@ -97,7 +97,7 @@ class _MeshWorker(QThread):
         mesh.bulgeSize = self._viewSettings.bulgeSize
         try:
             mesh._refreshCaches()
-            mesh.meshes, mesh.warnings = self._computeMeshData()
+            mesh.meshes, mesh.pieces = self._computeMeshData()
         except Exception:
             # An exception here (e.g. trimesh hitting a boolean-op case
             # its installed backends can't handle, or the worker process

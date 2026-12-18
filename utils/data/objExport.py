@@ -54,7 +54,7 @@ def duplicateColorNames(palette):
 def exportMeshObjs(mesh, outputDir, cellWidth=MM_PER_UNIT, cellHeight=MM_PER_UNIT):
     """Write one OBJ file per disconnected component in mesh.meshes (a
     color rarely ends up as a single physically connected piece - see
-    Mesh.warnings), flat into outputDir - the destination the user
+    Mesh.pieces), flat into outputDir - the destination the user
     already named via the export window, so this doesn't invent a
     subfolder of its own - named after its color's own layer name:
     "{layerName}_part{N}.obj". The base plate (mesh.meshes' last entry -

@@ -319,8 +319,8 @@ def _buildBoundarySolid(planByPos, offsetFn, margin, yBottom, yTop, outward):
         # An isolated single pixel has exactly 4 convex corners - skip
         # straight to that rectangle instead of the general trace below.
         # Over half of a real dithered image's groups are lone pixels
-        # (see Mesh._calculateMesh's "Isolated single-pixel part"
-        # warnings), so this is a real win, not a micro-optimization.
+        # (see computeMeshData's single-pixel piece counts), so this is a
+        # real win, not a micro-optimization.
         (y, x), = planByPos.keys()
         x0 = offsetFn('W', 0, 0, planByPos, y, x, margin)
         x1 = offsetFn('E', 0, 0, planByPos, y, x, margin)
