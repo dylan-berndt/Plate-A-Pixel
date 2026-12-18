@@ -1,13 +1,13 @@
 from PySide6.QtWidgets import (
     QLabel, QLineEdit, QSlider, QPushButton, QComboBox, QDialog, QWidget,
-    QHBoxLayout, QVBoxLayout, QButtonGroup, QKeySequenceEdit,
+    QHBoxLayout, QVBoxLayout, QButtonGroup, QKeySequenceEdit, QScrollArea, QApplication,
 )
-from PySide6.QtCore import Qt, QEvent, QObject, QTimer, QRect
+from PySide6.QtCore import Qt, QEvent, QObject, QTimer, QRect, QSize
 from PySide6.QtGui import QPainter, QColor, QDoubleValidator, QKeySequence
 from .base import *
 from .nineSlice import paintBubble, BUBBLE_BORDER
 from .sprites import sprite, STANDARD_SCALE
-from .frameless import WindowDragger, toggleMaximized
+from .frameless import WindowDragger, EdgeResizer, toggleMaximized
 
 # How far text and controls sit in from a column's or bar's edge: the menu
 # names, the tool rail's headings and the options bar line up on it.
@@ -266,12 +266,64 @@ class PopupWindow(QDialog):
         # taller and the title and close X sit in from the outline.
         outer.setContentsMargins(frame, frame, frame, frame)
         outer.setSpacing(0)
-        outer.addWidget(_TitleBar(title, theme))
-        self.body = QVBoxLayout()
+        self._titleBar = _TitleBar(title, theme)
+        outer.addWidget(self._titleBar)
+
+        # The body scrolls vertically inside the frame, so the window can be
+        # made shorter than its content; it never scrolls sideways - the
+        # window's minimum width is the content's (see _fitToContent).
+        self._content = QWidget()
+        self._content.setAttribute(Qt.WA_TranslucentBackground)
+        self.body = QVBoxLayout(self._content)
         pad = 4 * STANDARD_SCALE
         self.body.setContentsMargins(pad, pad, pad, pad)
         self.body.setSpacing(4 * STANDARD_SCALE)
-        outer.addLayout(self.body, 1)
+        self._scroll = QScrollArea()
+        self._scroll.setWidget(self._content)
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setFrameShape(QScrollArea.NoFrame)
+        self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._scroll.setStyleSheet(f"""
+            QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; }}
+            QScrollBar:vertical {{ background: {theme.clay500}; width: {self.SCROLLBAR_WIDTH}px; margin: 0; }}
+            QScrollBar::handle:vertical {{ background: {theme.ink}; min-height: {6 * STANDARD_SCALE}px; }}
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
+            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: none; }}
+        """)
+        outer.addWidget(self._scroll, 1)
+        self._frame = frame
+        self._fitted = False
+        # Resizable from its edges, like the main window.
+        self._edgeResizer = EdgeResizer(self)
+
+    SCROLLBAR_WIDTH = 3 * STANDARD_SCALE
+    MIN_BODY_HEIGHT = 30 * STANDARD_SCALE
+
+    def _fitToContent(self):
+        """Opens at the content's own size (no taller than the screen), and
+        never narrower than the content: it can only be made shorter, and
+        then scrolls."""
+        hint = self._content.sizeHint()
+        width = max(hint.width() + self.SCROLLBAR_WIDTH, self._titleBar.sizeHint().width()) + 2 * self._frame
+        chrome = self._titleBar.height() + 2 * self._frame
+        self.setMinimumSize(width, chrome + min(self.MIN_BODY_HEIGHT, hint.height()))
+        height = chrome + hint.height()
+        screen = self.screen() or QApplication.primaryScreen()
+        if screen is not None:
+            height = min(height, screen.availableGeometry().height())
+        self.resize(width, height)
+
+    def sizeHint(self):
+        hint = self._content.sizeHint()
+        return QSize(max(hint.width() + self.SCROLLBAR_WIDTH, self._titleBar.sizeHint().width()) + 2 * self._frame,
+                     self._titleBar.sizeHint().height() + hint.height() + 2 * self._frame)
+
+    def showEvent(self, event):
+        # Only the first time: after that the window keeps the size it was given.
+        if not self._fitted:
+            self._fitted = True
+            self._fitToContent()
+        super().showEvent(event)
 
     def paintEvent(self, event):
         # White outside, black inside, then the body; the title bar paints

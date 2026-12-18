@@ -106,3 +106,20 @@ def test_edge_resizer_follows_a_recreated_native_window():
         hover(100, 75)
     assert QApplication.overrideCursor() is None
     del resizer
+
+
+def test_popups_resize_down_to_their_content_width_and_scroll_vertically():
+    from PySide6.QtWidgets import QApplication
+    from utils.ui.elements import SectionLabel
+    popup = PopupWindow("Tall")
+    for i in range(30):
+        popup.body.addWidget(SectionLabel(f"A fairly long row of settings text {i}"))
+    popup.show()
+    QApplication.processEvents()
+    natural = popup.width()
+    popup.resize(50, 200)
+    QApplication.processEvents()
+    assert popup.width() == natural  # never narrower than its content
+    assert popup.height() == 200
+    assert popup._scroll.verticalScrollBar().isVisible()
+    assert not popup._scroll.horizontalScrollBar().isVisible()
