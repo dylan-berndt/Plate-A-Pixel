@@ -212,3 +212,18 @@ def test_palette_grid_fits_more_per_row_when_wider():
     grid.resize(grid.minimumWidth() * 3, 10)
     assert grid.height() < fiveAcross
     grid.close()
+
+
+def test_the_primary_and_secondary_swatches_get_a_white_outline(paletteRail, appController):
+    from PySide6.QtGui import QColor
+    from utils.data.canvas import NOTHING
+    state = appController.toolController.paintState
+    state.setColor(2)
+    state.setSecondaryColor(NOTHING)
+    grid = paletteRail._grid
+    assert grid._selected == {2, NOTHING}
+    image = grid.grab().toImage()
+    corner = grid._rect(2 + 1).topLeft()  # palette index 2 is slot 3, after the nothing swatch
+    assert QColor(image.pixel(corner)) == QColor("#ffffff")
+    plain = grid._rect(1 + 1).topLeft()
+    assert QColor(image.pixel(plain)) != QColor("#ffffff")

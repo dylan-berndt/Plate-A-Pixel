@@ -99,9 +99,9 @@ class PaletteRail(QWidget):
         if len(palette):
             def shown(index):  # a color name, or None for "nothing"
                 return None if index == NOTHING else hexColor(palette[index].color)
-            self._currentColors.setColors(
-                shown(self._paintState.colorFor(palette)), shown(self._paintState.colorFor(palette, secondary=True)),
-            )
+            primary, secondary = self._paintState.colorFor(palette), self._paintState.colorFor(palette, secondary=True)
+            self._currentColors.setColors(shown(primary), shown(secondary))
+            self._grid.setSelected({primary, secondary})
         self._layerLabel.setText(str(self._paintState.layer))
 
     # -- actions ---------------------------------------------------------

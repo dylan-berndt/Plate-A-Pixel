@@ -30,20 +30,33 @@ def paintNothing(painter, rect, theme):
             painter.fillRect(QRect(rect.x() + x, rect.y() + y, check, check).intersected(rect), light)
 
 
-def _paintSwatches(painter, swatches, frame, shadowColor, theme):
+def paintSelectedOutline(painter, rect, theme):
+    """The swatch frame's outer square in white instead of black: marks a
+    swatch as the primary or secondary color (the corner mark stays)."""
+    line = STANDARD_SCALE
+    white = QColor(theme.paper)
+    for edge in ((0, 0, rect.width(), line), (0, rect.height() - line, rect.width(), line),
+                 (0, 0, line, rect.height()), (rect.width() - line, 0, line, rect.height())):
+        painter.fillRect(QRect(rect.x() + edge[0], rect.y() + edge[1], edge[2], edge[3]), white)
+
+
+def _paintSwatches(painter, swatches, frame, shadowColor, theme, selected=()):
     """`swatches` as (QRect, color) pairs, color None for "nothing": one
-    drop shadow under them all, then each color in the drawn `frame`. A
-    swatch's shadow is moved by SHADOW and one art pixel larger, so
-    neighbours' shadows join up."""
+    drop shadow under them all, then each color in the drawn `frame`, the
+    ones at positions in `selected` with a white outline. A swatch's
+    shadow is moved by SHADOW and one art pixel larger, so neighbours'
+    shadows join up."""
     grow = STANDARD_SCALE
     for rect, _ in swatches:
         painter.fillRect(rect.translated(SHADOW, SHADOW).adjusted(0, 0, grow, grow), shadowColor)
-    for rect, color in swatches:
+    for position, (rect, color) in enumerate(swatches):
         if color is None:
             paintNothing(painter, rect, theme)
         else:
             painter.fillRect(rect, color)
         painter.drawPixmap(rect.topLeft(), frame)
+        if position in selected:
+            paintSelectedOutline(painter, rect, theme)
 
 
 class SwatchGrid(QWidget):
@@ -65,6 +78,7 @@ class SwatchGrid(QWidget):
         self._shadowColor = QColor(self._theme.clay500)
         self._colors = []  # by slot: None (nothing) first, then the palette's
         self._names = []
+        self._selected = set()  # palette indices outlined in white (primary, secondary)
         self.setMinimumWidth(self.MIN_COLUMNS * self._cell + SHADOW)
 
     def setColors(self, entries):
@@ -74,6 +88,14 @@ class SwatchGrid(QWidget):
         self._names = [NOTHING_TIP] * len(nothing) + [name or "Unnamed" for _, name in entries]
         self._fitHeight()
         self.update()
+
+    def setSelected(self, indices):
+        """Outlines the swatches of these palette indices (NOTHING
+        included) in white - the primary and secondary colors."""
+        indices = set(indices)
+        if indices != self._selected:
+            self._selected = indices
+            self.update()
 
     @staticmethod
     def _colorIndex(slot):
@@ -111,7 +133,7 @@ class SwatchGrid(QWidget):
         painter = QPainter(self)
         _paintSwatches(
             painter, [(self._rect(i), color) for i, color in enumerate(self._colors)], self._frame, self._shadowColor,
-            self._theme,
+            self._theme, selected={slot for slot in range(len(self._colors)) if self._colorIndex(slot) in self._selected},
         )
         painter.end()
 
