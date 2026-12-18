@@ -69,4 +69,9 @@ if __name__ == "__main__":
     # this file as __main__ in every worker process. Without this guard,
     # each worker would re-run the whole app (a second QApplication, a
     # second window) instead of just importing computeMeshData.
+    # freeze_support(): in the PyInstaller build a worker is main.exe run
+    # with multiprocessing's arguments - this turns that run into the
+    # worker and exits before main(). A no-op when run from source.
+    import multiprocessing
+    multiprocessing.freeze_support()
     main()
