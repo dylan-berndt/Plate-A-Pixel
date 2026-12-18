@@ -40,7 +40,7 @@ class _PaintBrushTool(StrokeTool):
     def __init__(self, name: str, paintState: PaintState):
         super().__init__(
             name=name,
-            options={"size": Options("Brush Size", "slider", {"Minimum": 1, "Maximum": 35})},
+            options={"size": Options("Brush Size", "slider", {"Minimum": 1, "Maximum": 64})},
             selections={"size": 1},
         )
         self.paintState = paintState

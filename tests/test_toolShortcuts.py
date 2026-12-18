@@ -112,9 +112,9 @@ def test_brush_size_stops_at_the_sliders_bounds(app):
 
     _trigger(app, "brushSizeDown")
     assert tool.selections["size"] == 1
-    tool.selections["size"] = 35
+    tool.selections["size"] = 64
     _trigger(app, "brushSizeUp")
-    assert tool.selections["size"] == 35
+    assert tool.selections["size"] == 64
     assert seen == []  # nothing changed, nothing announced
 
 

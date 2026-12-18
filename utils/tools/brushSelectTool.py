@@ -14,7 +14,7 @@ class BrushSelectTool(StrokeTool):
         super().__init__(
             name="brushSelect",
             options={
-                "size": Options("Brush Size", "slider", {"Minimum": 1, "Maximum": 35}),
+                "size": Options("Brush Size", "slider", {"Minimum": 1, "Maximum": 64}),
                 "mode": Options(
                     "Mode", "dropdown",
                     {"Addition": "add", "Subtraction": "subtract", "Replacement": "replace", "Intersection": "intersect"},

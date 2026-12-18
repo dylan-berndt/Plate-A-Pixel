@@ -251,14 +251,26 @@ class Canvas:
         just the center - not a real behavior change in practice, since
         the slider never goes below 1; only direct Canvas API callers
         (and their tests) could ever pass 0."""
+        # `radius` is the brush size: its width in pixels. Small sizes are
+        # 1 pixel, a 2x2 square, a cross in a 3x3 and a 4x4 without its
+        # corners; larger ones round off into circles that wide. A cell is
+        # in when its centre lies within (size / 2)^2 - 0.5 (squared) of
+        # the stamp's centre, which sits on `position` for odd sizes and
+        # at its bottom-right corner for even ones.
+        size = int(radius)
         y, x = position
         rows, cols = self.map.shape
-        top = max(0, y - radius)
-        left = max(0, x - radius)
-        bottom = min(rows, y + radius + 1)
-        right = min(cols, x + radius + 1)
-        yGrid, xGrid = np.ogrid[top:bottom, left:right]
-        mask = (yGrid - y) ** 2 + (xGrid - x) ** 2 < radius ** 2
+        if size < 1:
+            return np.zeros((0, 0), dtype=bool), max(0, min(y, rows)), max(0, min(x, cols))
+        top0, left0 = y - (size - 1) // 2, x - (size - 1) // 2
+        centre = (size - 1) / 2.0
+        offsets = np.arange(size) - centre
+        full = offsets[:, None] ** 2 + offsets[None, :] ** 2 <= max((size / 2.0) ** 2 - 0.5, 0.0)
+        top, left = max(0, top0), max(0, left0)
+        bottom, right = min(rows, top0 + size), min(cols, left0 + size)
+        if bottom <= top or right <= left:
+            return np.zeros((0, 0), dtype=bool), top, left
+        mask = full[top - top0:bottom - top0, left - left0:right - left0]
         return mask, top, left
 
     def brushSelect(self, position, radius, mode="replace"):
