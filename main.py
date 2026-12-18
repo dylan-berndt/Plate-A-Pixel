@@ -1,7 +1,22 @@
 import sys
 from PySide6.QtGui import QSurfaceFormat
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
 from utils import *
+
+
+def openProjectsFromArguments(appController, arguments, parent=None):
+    """Opens every *.pap path in `arguments` as its own tab - how a .pap
+    double-clicked in Explorer reaches the app (the installer registers
+    `main.exe "%1"` as the .pap open command). Anything else is ignored. A
+    file that fails to load gets a warning, not a crash, so one bad file
+    can't stop the app from starting."""
+    for path in arguments:
+        if not path.lower().endswith(".pap"):
+            continue
+        try:
+            appController.openProject(path)
+        except Exception as e:
+            QMessageBox.warning(parent, "Couldn't open project", f"{path}\n\n{e}")
 
 
 def main():
@@ -32,6 +47,8 @@ def main():
 
     window.setExportHandler(openExportDialog)
     window.show()
+    # app.arguments(), not sys.argv: Qt strips its own options from it.
+    openProjectsFromArguments(appController, app.arguments()[1:], parent=window)
 
     sys.exit(app.exec())
 
