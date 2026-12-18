@@ -69,17 +69,17 @@ def autoNamesForUnnamed(palette):
     value, ascending - "Green 1" is the darkest green present, "Green 3"
     the brightest), so a repeated family stays disambiguated; a family
     with only one unnamed member skips the number entirely ("Brown", not
-    "Brown 1"). Only unnamed entries participate - an existing name
+    "Brown 1"). Only unnamed entries get a name - an existing name
     (whether auto-generated earlier or typed by the user) is never
-    touched or considered when numbering, so this can't accidentally
-    rewrite a name the user already chose. That does mean a fresh
-    "Green 1" could coincidentally collide with an already-named entry
-    the user separately called "Green 1" - a real but minor edge case
-    left to the existing duplicate-name warning (objExport.
-    duplicateColorNames) rather than solved here."""
+    touched - but every name already in the palette is skipped, so a new
+    name never duplicates one: with "Green 1" taken, new greens become
+    "Green 2", "Green 3", ... (and a lone new brown becomes "Brown 2" if
+    "Brown" is taken). That matters once colors are added to a palette
+    that's already named - a .gpl import adds dozens at once."""
     unnamed = [(i, entry) for i, entry in enumerate(palette) if not entry.name.strip()]
     if not unnamed:
         return {}
+    taken = {entry.name.strip() for entry in palette if entry.name.strip()}
 
     byFamily = {}
     for index, entry in unnamed:
@@ -88,9 +88,15 @@ def autoNamesForUnnamed(palette):
     names = {}
     for family, members in byFamily.items():
         members.sort(key=lambda pair: brightness(pair[1].color))
-        if len(members) == 1:
+        if len(members) == 1 and family not in taken:
             names[members[0][0]] = family
-        else:
-            for rank, (index, entry) in enumerate(members, start=1):
-                names[index] = f"{family} {rank}"
+            taken.add(family)
+            continue
+        number = 1
+        for index, entry in members:
+            while f"{family} {number}" in taken:
+                number += 1
+            names[index] = f"{family} {number}"
+            taken.add(names[index])
+            number += 1
     return names

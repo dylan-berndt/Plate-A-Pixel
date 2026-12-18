@@ -72,3 +72,37 @@ def test_auto_names_groups_separately_by_family():
     names = autoNamesForUnnamed(palette)
 
     assert names == {0: "Red", 1: "Green", 2: "Blue"}
+
+
+# -- never duplicating a name already in the palette ---------------------------------------
+
+def test_new_names_skip_ones_the_palette_already_has():
+    from utils.data.palette import Palette
+    palette = Palette([(20, 140, 40), (30, 200, 60), (40, 230, 80), (10, 90, 20)])
+    palette.rename(0, "Green 1")
+    palette.rename(1, "Green 3")
+    names = autoNamesForUnnamed(palette)
+    assert sorted(names.values()) == ["Green 2", "Green 4"]
+    assert names[3] == "Green 2"  # the darker new one gets the lower free number
+
+
+def test_a_lone_new_color_gets_a_number_when_its_plain_name_is_taken():
+    from utils.data.palette import Palette
+    palette = Palette([(139, 69, 19), (120, 60, 15)])
+    palette.rename(0, "Brown")
+    assert autoNamesForUnnamed(palette) == {1: "Brown 1"}
+
+
+def test_importing_a_whole_gpl_into_a_named_palette_makes_no_duplicates():
+    from utils.data.objExport import duplicateColorNames
+    from utils.data.palette import Palette
+    # A real project's palette, already auto-named (Green 1, Red 1, ...),
+    # with a whole lospec palette imported into it.
+    from utils.data.project import Project
+    palette = Project.load("fire1.pap").canvas.palette
+    added = palette.merge(Palette.loadGpl("assets/lospec500.gpl"))
+    assert len(added) > 10  # fire1 already shares many of lospec500's colors
+    for index, name in autoNamesForUnnamed(palette).items():
+        palette.rename(index, name)
+    assert all(entry.name for entry in palette)
+    assert duplicateColorNames(palette) == []
