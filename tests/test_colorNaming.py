@@ -99,7 +99,7 @@ def test_importing_a_whole_gpl_into_a_named_palette_makes_no_duplicates():
     # A real project's palette, already auto-named (Green 1, Red 1, ...),
     # with a whole lospec palette imported into it.
     from utils.data.project import Project
-    palette = Project.load("fire1.pap").canvas.palette
+    palette = Project.load("examples/fire1.pap").canvas.palette
     added = palette.merge(Palette.loadGpl("assets/lospec500.gpl"))
     assert len(added) > 10  # fire1 already shares many of lospec500's colors
     for index, name in autoNamesForUnnamed(palette).items():
