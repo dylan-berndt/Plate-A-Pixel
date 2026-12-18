@@ -83,6 +83,21 @@ class Palette:
         distances = ((self.colors.astype(int) - np.array(color, dtype=int)) ** 2).sum(axis=1)
         return int(distances.argmin())
 
+    def merge(self, other):
+        """Appends every color of `other` (a Palette) that isn't here
+        already - an exact RGB match counts as here, and a color `other`
+        lists twice comes in once - with its name. Existing entries are
+        left alone. Returns the indices of the entries added."""
+        have = {tuple(entry.color) for entry in self._entries}
+        added = []
+        for entry in other:
+            color = tuple(int(c) for c in entry.color)
+            if color in have:
+                continue
+            have.add(color)
+            added.append(self.add(color, entry.name))
+        return added
+
     def nearestIndices(self, rgb):
         """Each (..., 3) color's nearest entry by LAB distance (see
         colorSpace) - how imported pixels are matched to a palette."""

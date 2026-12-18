@@ -3,16 +3,18 @@
 from copy import deepcopy
 
 import numpy as np
-from PySide6.QtWidgets import QWidget, QHBoxLayout, QVBoxLayout, QLineEdit, QScrollArea
+from PySide6.QtWidgets import QWidget, QHBoxLayout, QVBoxLayout, QLineEdit, QScrollArea, QFileDialog
 from PySide6.QtGui import QColor, QPainter, QImage, QPixmap
 from PySide6.QtCore import Qt, QEvent
 
 from .elements import (
-    PopupWindow, BubbleButton, BubbleLineEdit, TextButton, ColorSwatch, NumberField, labelled, row, Theme,
+    PopupWindow, MessageWindow, BubbleButton, BubbleLineEdit, TextButton, ColorSwatch, NumberField, labelled, row,
+    Theme,
 )
 from .sprites import STANDARD_SCALE
 from .swatches import hexColor
 from ..data.colorNaming import autoNamesForUnnamed
+from ..data.palette import Palette
 
 S = STANDARD_SCALE
 
@@ -244,8 +246,10 @@ class PaletteEditorWindow(PopupWindow):
         """)
         self._scroll.setFixedSize(self.LIST_WIDTH, right.sizeHint().height() - BubbleButton.HEIGHT - left.spacing())
         left.addWidget(self._scroll)
-        left.addWidget(row(TextButton("+", onClick=self._add, divider=False, tooltip="Add a color", theme=theme),
-                           None))
+        left.addWidget(row(TextButton("+", onClick=self._add, tooltip="Add a color", theme=theme),
+                           TextButton("Import .gpl...", onClick=self._importGpl, divider=False,
+                                      tooltip="Add the colors of a GIMP palette that aren't here yet", theme=theme),
+                           None, spacing=3 * S))
         columns.addLayout(left)
         columns.addWidget(right, 0, Qt.AlignTop)
 
@@ -363,6 +367,35 @@ class PaletteEditorWindow(PopupWindow):
         self._palette.rename(index, autoNamesForUnnamed(self._palette).get(index, ""))
         self._sources.append(None)
         self._selected = index
+        self._setChanged(True)
+        self._showPalette()
+
+    def _importGpl(self, path=None):
+        """Adds a GIMP palette's colors to the working copy - only those not
+        already in it (see Palette.merge) - naming any it leaves unnamed.
+        Like every edit here, it reaches the project on Apply."""
+        if self._palette is None:
+            return
+        if path is None:
+            path, _ = QFileDialog.getOpenFileName(self, "Import Palette", "", "GIMP Palettes (*.gpl)")
+            if not path:
+                return
+        try:
+            imported = Palette.loadGpl(path)
+        except (OSError, ValueError) as error:
+            MessageWindow.ask(self, "Can't Use That Palette", str(error), theme=self._theme)
+            return
+        added = self._palette.merge(imported)
+        if not added:
+            MessageWindow.ask(self, "Nothing New", f"All {len(imported)} colors in that palette are already here.",
+                              theme=self._theme)
+            return
+        names = autoNamesForUnnamed(self._palette)
+        for index in added:
+            if index in names:
+                self._palette.rename(index, names[index])
+        self._sources.extend([None] * len(added))
+        self._selected = added[0]
         self._setChanged(True)
         self._showPalette()
 

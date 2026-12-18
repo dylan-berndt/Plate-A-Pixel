@@ -201,3 +201,60 @@ def test_plane_and_hex_set_the_selected_color(editor):
     editor._hexEdit.setText("nonsense")
     editor._hexEdit.editingFinished.emit()
     assert editor._hexEdit.text() == "#102030"
+
+
+# -- importing a .gpl into an open project's palette ------------------------------------
+
+def test_merge_adds_only_colors_that_are_new():
+    palette = Palette([(0, 0, 0), (255, 255, 255)])
+    palette.rename(0, "Ink")
+    other = Palette.fromGpl("GIMP Palette\n0 0 0 Black\n200 30 30 Brick\n200 30 30 Brick again\n10 10 10\n")
+    added = palette.merge(other)
+    assert added == [2, 3]
+    assert [tuple(e.color) for e in palette] == [(0, 0, 0), (255, 255, 255), (200, 30, 30), (10, 10, 10)]
+    assert [e.name for e in palette] == ["Ink", "", "Brick", ""]  # existing names untouched
+    assert palette.merge(other) == []  # all here now
+
+
+def _gpl(tmp_path, text):
+    path = tmp_path / "import.gpl"
+    path.write_text(text)
+    return str(path)
+
+
+def test_importing_a_gpl_adds_its_new_colors_on_apply(appController, editor, tmp_path):
+    palette = _palette(appController)
+    before = [tuple(e.color) for e in palette]
+    existing = before[0]
+    text = "GIMP Palette\n{} {} {} Same\n1 2 3 Midnight\n250 250 250\n".format(*existing)
+    editor._importGpl(_gpl(tmp_path, text))
+
+    working = [tuple(e.color) for e in editor._palette]
+    assert working == before + [(1, 2, 3), (250, 250, 250)]  # the matching one isn't duplicated
+    assert editor._palette[len(before)].name == "Midnight"
+    assert editor._palette[len(before) + 1].name  # an unnamed one gets a name
+    assert editor._selected == len(before)  # the first new color
+    assert [tuple(e.color) for e in _palette(appController)] == before  # not yet: waits for Apply
+
+    editor._apply()
+    assert [tuple(e.color) for e in _palette(appController)] == before + [(1, 2, 3), (250, 250, 250)]
+
+
+def test_importing_nothing_new_says_so_and_changes_nothing(appController, editor, tmp_path, monkeypatch):
+    from utils.ui import paletteEditor
+    said = []
+    monkeypatch.setattr(paletteEditor.MessageWindow, "ask", lambda *a, **k: said.append(a[2]))
+    colors = [tuple(e.color) for e in _palette(appController)]
+    text = "GIMP Palette\n" + "".join("{} {} {}\n".format(*c) for c in colors)
+    editor._importGpl(_gpl(tmp_path, text))
+    assert said and "already here" in said[0]
+    assert len(editor._palette) == len(colors)
+    assert not editor._changed
+
+
+def test_a_bad_gpl_is_reported(editor, tmp_path, monkeypatch):
+    from utils.ui import paletteEditor
+    said = []
+    monkeypatch.setattr(paletteEditor.MessageWindow, "ask", lambda *a, **k: said.append(a[1]))
+    editor._importGpl(_gpl(tmp_path, "not a palette"))
+    assert said == ["Can't Use That Palette"]
