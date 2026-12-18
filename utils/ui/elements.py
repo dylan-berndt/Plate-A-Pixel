@@ -818,6 +818,10 @@ class Tab(Panel):
     """One project tab. `dirty` shows a mark next to the project's name
     (ProjectController.isDirty)."""
 
+    # A long project name is cut short with "..." past this width (the full
+    # name is the tab's tooltip), so one tab can't take over the strip.
+    MAX_LABEL_WIDTH = 80 * STANDARD_SCALE
+
     def __init__(self, label: str, active: bool = False, dirty: bool = False,
                  onSelect=None, onClose=None, theme: Theme = None, **kwargs):
         theme = theme or Theme()
@@ -827,13 +831,28 @@ class Tab(Panel):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(8, 2, 2, 0)
         layout.setSpacing(4)
+        self.labelText = Text(label)
         self._dirtyMark = Text("")
-        for text in (Text(label), self._dirtyMark):
+        for text in (self.labelText, self._dirtyMark):
             text.setStyleSheet(f"color: {theme.paper};")
             layout.addWidget(text)
+        self.labelText.setText(self._shortened(label))
+        if self.labelText.text() != label:
+            self.setToolTip(label)
         self.setDirty(dirty)
         if onClose is not None:
             layout.addWidget(GlyphButton("X", onClick=onClose, color=theme.paper))
+
+    def _shortened(self, label):
+        """`label`, or as much of it as fits MAX_LABEL_WIDTH followed by
+        "..." (plain dots: the pixel font may have no ellipsis character)."""
+        metrics = self.labelText.fontMetrics()
+        if metrics.horizontalAdvance(label) <= self.MAX_LABEL_WIDTH:
+            return label
+        text = label
+        while text and metrics.horizontalAdvance(text.rstrip() + "...") > self.MAX_LABEL_WIDTH:
+            text = text[:-1]
+        return text.rstrip() + "..."
 
     def setDirty(self, dirty: bool):
         self._dirtyMark.setText(DIRTY_MARK if dirty else "")
@@ -862,10 +881,43 @@ class TabBar(Panel):
         self._tabs = []
         self.setFixedHeight(self.HEIGHT)
 
-        self._layout = QHBoxLayout(self)
+        # The tabs scroll sideways when they don't fit: a scroll area with no
+        # visible scrollbar, moved by the mouse wheel over the strip (see
+        # eventFilter) and kept on the active tab.
+        outer = QHBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        self._strip = QWidget()
+        self._strip.setAutoFillBackground(False)
+        self._layout = QHBoxLayout(self._strip)
         self._layout.setContentsMargins(0, 0, 0, 0)
         self._layout.setSpacing(3 * STANDARD_SCALE)
+        self._scroll = QScrollArea()
+        self._scroll.setWidget(self._strip)
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setFrameShape(QScrollArea.NoFrame)
+        self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._scroll.setAutoFillBackground(False)
+        self._scroll.viewport().setAutoFillBackground(False)
+        self._scroll.viewport().installEventFilter(self)
+        # Far more stretch than the spacer after "+": the strip takes the room it
+        # needs (up to its tabs' width - see _refit) before the spacer gets any.
+        outer.addWidget(self._scroll, 100)
+        # Outside the scrolling strip, so it never scrolls out of view: right
+        # after the tabs while they fit, pinned beside the strip when not.
         self._newTabButton = GlyphButton("+", onClick=onNewTab, color=theme.paper)
+        outer.addWidget(self._newTabButton)
+        outer.addStretch(1)
+
+    def eventFilter(self, watched, event):
+        # The wheel scrolls the tabs sideways (the strip has no other use for it).
+        if event.type() == QEvent.Wheel:
+            delta = event.angleDelta()
+            step = delta.y() if delta.y() else delta.x()
+            bar = self._scroll.horizontalScrollBar()
+            bar.setValue(bar.value() - step)
+            return True
+        return False
 
     def setTabs(self, entries):
         """entries: list of (label, active, dirty)."""
@@ -903,8 +955,27 @@ class TabBar(Panel):
             )
             self._layout.addWidget(tab)
             self._tabs.append(tab)
-        self._layout.addWidget(self._newTabButton)
-        self._layout.addStretch(1)  # packs the tabs left; each fills the strip's height
+        active = next((tab for tab, (_, isActive, _) in zip(self._tabs, entries) if isActive), None)
+        self._refit()
+        # Again once the new tabs are laid out (their real size isn't known
+        # until Qt has polished them), bringing the active one into view.
+        QTimer.singleShot(0, lambda: self._refit(active))
+
+    def _refit(self, active=None):
+        """The strip only as wide as its tabs, up to all the room there is,
+        so "+" sits right after them while they fit; then `active` scrolled
+        into view."""
+        try:
+            self._strip.adjustSize()
+            self._scroll.setMaximumWidth(self._strip.sizeHint().width())
+            if active is not None:
+                self._scroll.ensureWidgetVisible(active, 0, 0)
+        except RuntimeError:
+            pass  # replaced by a newer setTabs before this ran
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        QTimer.singleShot(0, self._refit)
 
     def setDirty(self, index: int, dirty: bool):
         if 0 <= index < len(self._tabs):
