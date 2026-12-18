@@ -1,4 +1,4 @@
-﻿from utils.data.palette import Palette
+from utils.data.palette import Palette
 from utils.exportDialog import pieceSummary
 
 
@@ -24,3 +24,18 @@ def test_piece_summary_keeps_a_lone_single_pixel_and_uses_singular_words():
 
 def test_piece_summary_is_empty_when_every_color_is_one_piece():
     assert pieceSummary({0: (1, 0), 1: (1, 0), 3: (1, 0)}, _palette()) == []
+
+def test_the_export_dialog_hides_the_piece_list_for_now(tmp_path):
+    from PIL import Image
+    from utils.controllers.appController import AppController
+    from utils.exportDialog import ExportDialog
+    from .fixtures import make_pixel_art
+    path = tmp_path / "sprite.png"
+    Image.fromarray(make_pixel_art()).save(path)
+    app = AppController()
+    controller = app.newProjectFromImage(str(path))
+    dialog = ExportDialog(controller)
+    assert not ExportDialog.SHOW_PIECES
+    assert not hasattr(dialog, "_piecesLabel")
+    from utils.ui.elements import SectionLabel
+    assert "Pieces" not in [label.text() for label in dialog.findChildren(SectionLabel)]
