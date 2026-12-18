@@ -247,7 +247,9 @@ class PaletteEditorWindow(PopupWindow):
         self._scroll.setFixedSize(self.LIST_WIDTH, right.sizeHint().height() - BubbleButton.HEIGHT - left.spacing())
         left.addWidget(self._scroll)
         left.addWidget(row(TextButton("+", onClick=self._add, tooltip="Add a color", theme=theme),
-                           TextButton("Import .gpl...", onClick=self._importGpl, divider=False,
+                           # A lambda: clicked() passes its `checked` flag, which must never
+                           # reach _importGpl as a path (False opened the console: a crash).
+                           TextButton("Import .gpl...", onClick=lambda: self._importGpl(), divider=False,
                                       tooltip="Add the colors of a GIMP palette that aren't here yet", theme=theme),
                            None, spacing=3 * S))
         columns.addLayout(left)
@@ -376,7 +378,7 @@ class PaletteEditorWindow(PopupWindow):
         Like every edit here, it reaches the project on Apply."""
         if self._palette is None:
             return
-        if path is None:
+        if not isinstance(path, str):
             path, _ = QFileDialog.getOpenFileName(self, "Import Palette", "", "GIMP Palettes (*.gpl)")
             if not path:
                 return

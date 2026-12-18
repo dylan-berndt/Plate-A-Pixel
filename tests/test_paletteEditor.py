@@ -258,3 +258,24 @@ def test_a_bad_gpl_is_reported(editor, tmp_path, monkeypatch):
     monkeypatch.setattr(paletteEditor.MessageWindow, "ask", lambda *a, **k: said.append(a[1]))
     editor._importGpl(_gpl(tmp_path, "not a palette"))
     assert said == ["Can't Use That Palette"]
+
+def test_the_import_button_asks_for_a_file_and_imports_it(appController, editor, tmp_path, monkeypatch):
+    # Regression: the button's clicked(checked=False) reached _importGpl as
+    # its path, skipping the file picker and opening False - stdin - which
+    # crashed the app. This clicks the real button.
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from utils.ui import paletteEditor
+    from utils.ui.elements import TextButton
+    path = _gpl(tmp_path, "GIMP Palette\n1 2 3 Midnight\n")
+    asked = []
+
+    def pick(*args, **kwargs):
+        asked.append(True)
+        return path, ""
+
+    monkeypatch.setattr(paletteEditor.QFileDialog, "getOpenFileName", pick)
+    button = next(b for b in editor.findChildren(TextButton) if b.text() == "Import .gpl...")
+    QTest.mouseClick(button, Qt.LeftButton)
+    assert asked == [True]
+    assert tuple(editor._palette[len(editor._palette) - 1].color) == (1, 2, 3)
