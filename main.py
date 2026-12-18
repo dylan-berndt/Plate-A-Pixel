@@ -1,4 +1,14 @@
+import faulthandler
 import sys
+
+# Native crashes (an access violation inside a C extension) otherwise end
+# the process without a trace. The built app has no console, so its stderr
+# is a per-process file in %TEMP% (--force-stderr-spec in
+# pysidedeploy.spec) - at module level so the mesh worker process, which
+# re-imports this file, gets it too. stderr is None under pythonw.
+if sys.stderr is not None:
+    faulthandler.enable()
+
 from PySide6.QtGui import QSurfaceFormat
 from PySide6.QtWidgets import QApplication, QMessageBox
 from utils import *

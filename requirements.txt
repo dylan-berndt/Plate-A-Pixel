@@ -1,5 +1,9 @@
 PySide6
-PyOpenGL
+# <4: PyOpenGL 4.0 added an "angle" platform plugin that Nuitka (through
+# 4.4.4, used by pyside6-deploy) doesn't recognize - its PyOpenGL plugin
+# stops the build with "Undetected OS specific PyOpenGL plugin 'angle'".
+# Lift once a Nuitka release handles it.
+PyOpenGL<4
 numpy
 pillow
 trimesh
