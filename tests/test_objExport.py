@@ -1,6 +1,7 @@
 import os
 
 import numpy as np
+import pytest
 
 from utils.data.canvas import Canvas
 from utils.data.mesh import Mesh
@@ -37,7 +38,7 @@ def test_write_obj_face_indices_are_valid_and_one_indexed(tmp_path):
     assert indices == [1, 2, 3]
 
 
-def test_export_mesh_objs_writes_one_file_per_disconnected_component(tmp_path):
+def test_export_mesh_objs_writes_one_file_per_color_with_all_its_pieces(tmp_path):
     img = np.zeros((4, 8, 3), dtype=np.uint8)
     img[:, :4] = (30, 30, 200)
     img[:, 4:] = (200, 30, 30)
@@ -53,8 +54,16 @@ def test_export_mesh_objs_writes_one_file_per_disconnected_component(tmp_path):
 
     paths = exportMeshObjs(mesh, str(tmp_path))
 
-    totalComponents = sum(len(components) for components in mesh.meshes)
-    assert len(paths) == totalComponents
+    # One file per color that has any pieces - all of its pieces in it.
+    colorsWithPieces = [i for i, components in enumerate(mesh.meshes) if any(len(c) for c in components)]
+    assert paths[-1].endswith("materials.mtl")
+    paths = paths[:-1]
+    assert len(paths) == len(colorsWithPieces)
+    blue = int(canvas.map[0, 0])
+    assert len(mesh.meshes[blue]) > 1  # several separate blue pieces...
+    bluePath = [p for p in paths if p.endswith(canvas.palette[blue].name + ".obj")][0]
+    faces = sum(1 for line in open(bluePath) if line.startswith("f "))
+    assert faces * 3 == sum(len(c) for c in mesh.meshes[blue])  # ...all in its one file
     for path in paths:
         assert path.endswith(".obj")
         content = open(path).read()
@@ -75,8 +84,9 @@ def test_export_mesh_objs_names_each_file_after_its_color_layer_name(tmp_path):
 
     paths = exportMeshObjs(mesh, str(tmp_path))
 
-    assert any(p.endswith("Wing Base_part0.obj") for p in paths)
-    assert (tmp_path / "Wing Base_part0.obj").exists()
+    assert any(p.endswith("Wing Base.obj") for p in paths)
+    assert (tmp_path / "Wing Base.obj").exists()
+    assert not any("_part" in p for p in paths)
 
 
 def test_export_mesh_objs_writes_flat_into_outputdir_no_subfolders(tmp_path):
@@ -111,9 +121,9 @@ def test_export_mesh_objs_names_the_base_plate_base(tmp_path):
 
     paths = exportMeshObjs(mesh, str(tmp_path))
 
-    assert any(p.endswith("base_part0.obj") for p in paths)
+    assert (tmp_path / "base.obj").exists()
     # never confused with a real color's own name
-    assert not any("Wing Base" in p and "base_part" in p for p in paths)
+    assert sorted(os.path.basename(p) for p in paths) == ["Wing Base.obj", "base.obj", "materials.mtl"]
 
 
 def test_unnamed_color_indices_finds_every_entry_without_a_name(tmp_path):
@@ -169,5 +179,86 @@ def test_export_mesh_objs_skips_empty_components(tmp_path):
 
     paths = exportMeshObjs(FakeMesh(), str(tmp_path))
 
-    assert len(paths) == 1
-    assert paths[0].endswith("base_part0.obj")  # index 1 is past the 1-entry palette
+    assert len(paths) == 2  # base.obj and materials.mtl
+    assert paths[0].endswith("base.obj")  # index 1 is past the 1-entry palette
+
+
+# -- materials ---------------------------------------------------------------------
+
+def _twoColorExport(tmp_path, names=("Yellow 5", "Ink")):
+    img = np.zeros((2, 4, 3), dtype=np.uint8)
+    img[:, :2] = (255, 200, 0)
+    img[:, 2:] = (0, 0, 0)
+    canvas = Canvas(img, scale=1)
+    for index, entry in enumerate(canvas.palette):
+        canvas.palette.rename(index, names[0] if tuple(entry.color) == (255, 200, 0) else names[1])
+    canvas.layers[:] = 2
+    mesh = Mesh()
+    mesh.canvas = canvas
+    mesh._calculateMesh()
+    return canvas, exportMeshObjs(mesh, str(tmp_path))
+
+
+def _materials(path):
+    """{material name: Kd} from an MTL file."""
+    found, current = {}, None
+    for line in path.read_text().splitlines():
+        if line.startswith("newmtl "):
+            current = line.split(None, 1)[1]
+        elif line.startswith("Kd ") and current:
+            found[current] = tuple(float(v) for v in line.split()[1:])
+    return found
+
+
+def test_each_obj_uses_its_colors_material_from_one_shared_mtl(tmp_path):
+    canvas, paths = _twoColorExport(tmp_path)
+    assert (tmp_path / "materials.mtl").exists()
+    text = (tmp_path / "Yellow 5.obj").read_text()
+    assert "mtllib materials.mtl\n" in text
+    assert "usemtl Yellow_5\n" in text  # no spaces: OBJ splits names on them
+    assert "usemtl Ink\n" in (tmp_path / "Ink.obj").read_text()
+    assert set(_materials(tmp_path / "materials.mtl")) == {"Yellow_5", "Ink"}  # no base: nothing empty
+
+
+def test_material_colors_are_linear_for_blender(tmp_path):
+    canvas, paths = _twoColorExport(tmp_path)
+    kd = _materials(tmp_path / "materials.mtl")
+    r, g, b = kd["Yellow_5"]
+    assert r == pytest.approx(1.0)
+    assert g == pytest.approx(0.5776, abs=1e-3)  # sRGB 200 -> linear, not 200/255 = 0.784
+    assert b == pytest.approx(0.0)
+    assert kd["Ink"] == (0.0, 0.0, 0.0)
+
+
+def test_the_base_plate_gets_a_gray_material(tmp_path):
+    img = np.zeros((2, 2, 3), dtype=np.uint8)
+    img[:] = (30, 30, 200)
+    canvas = Canvas(img, scale=1)
+    canvas.palette.rename(0, "Wing")
+    canvas.layers[:] = -1
+    canvas.layers[0, 0] = 3
+    mesh = Mesh()
+    mesh.canvas = canvas
+    mesh._calculateMesh()
+    exportMeshObjs(mesh, str(tmp_path))
+    assert "usemtl base\n" in (tmp_path / "base.obj").read_text()
+    gray = _materials(tmp_path / "materials.mtl")["base"]
+    assert gray[0] == gray[1] == gray[2] and 0 < gray[0] < 1
+
+
+def test_material_names_drop_spaces_and_never_collide():
+    from utils.data.objExport import materialName
+    assert materialName("Yellow 5") == "Yellow_5"
+    assert materialName("  Deep   Red ") == "Deep_Red"
+    assert materialName("Yellow 5", {"Yellow_5"}) == "Yellow_5_2"
+    assert materialName("Yellow 5", {"Yellow_5", "Yellow_5_2"}) == "Yellow_5_3"
+
+
+def test_trimesh_reads_the_colors_back(tmp_path):
+    import trimesh
+    canvas, paths = _twoColorExport(tmp_path)
+    loaded = trimesh.load(str(tmp_path / "Yellow 5.obj"), force="mesh")
+    material = loaded.visual.material
+    assert material.name == "Yellow_5"
+    rgba = material.to_simple().main_color if hasattr(material, "to_simple") else material.main_color
+    assert rgba[0] > 200 and rgba[2] < 20  # a yellow, read from materials.mtl

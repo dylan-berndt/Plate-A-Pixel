@@ -108,13 +108,34 @@ def paletteRail(appController):
 
 
 def _clickSwatch(rail, index, button=Qt.LeftButton):
-    QTest.mouseClick(rail._grid, button, pos=rail._grid._rect(index).center())
+    """Clicks the swatch of palette `index` - NOTHING's is the first slot."""
+    QTest.mouseClick(rail._grid, button, pos=rail._grid._rect(index + 1).center())
 
 
-def test_palette_grid_has_a_swatch_per_color(paletteRail, appController):
+def test_palette_grid_has_a_swatch_per_color_after_nothing(paletteRail, appController):
+    from utils.data.canvas import NOTHING
     palette = appController.activeController.project.canvas.palette
-    assert len(paletteRail._grid._colors) == len(palette)
-    assert paletteRail._grid.indexAt(paletteRail._grid._rect(len(palette) - 1).center()) == len(palette) - 1
+    grid = paletteRail._grid
+    assert len(grid._colors) == len(palette) + 1
+    assert grid._colors[0] is None and grid._names[0].startswith("Nothing")
+    assert grid.indexAt(grid._rect(0).center()) == NOTHING
+    assert grid.indexAt(grid._rect(len(palette)).center()) == len(palette) - 1
+
+
+def test_clicking_the_nothing_swatch_picks_nothing_and_shows_it(paletteRail, appController):
+    from utils.data.canvas import NOTHING
+    state = appController.toolController.paintState
+    _clickSwatch(paletteRail, NOTHING)
+    _clickSwatch(paletteRail, NOTHING, Qt.RightButton)
+    assert state.color == NOTHING and state.secondaryColor == NOTHING
+    assert paletteRail._currentColors._colors == [None, None]
+    paletteRail._currentColors.grab()  # paints the checkerboard without raising
+
+
+def test_an_empty_palette_shows_no_nothing_swatch():
+    grid = SwatchGrid()
+    grid.setColors([])
+    assert grid._colors == []
 
 
 def test_left_click_on_a_swatch_sets_the_primary_color(paletteRail, appController):
@@ -170,8 +191,8 @@ def test_layer_number_follows_an_eyedropper_pick(paletteRail, appController):
     tc = appController.toolController
     appController.activeController.project.canvas.layers[2, 2] = 7
     tc.setActiveTool("eyedropperLayer")
-    tc.press((2, 2))
-    tc.release((2, 2))
+    tc.press((2, 2), useLayers=True)
+    tc.release((2, 2), useLayers=True)
     assert paletteRail._layerLabel.text() == "7"
 
 
@@ -191,3 +212,18 @@ def test_palette_grid_fits_more_per_row_when_wider():
     grid.resize(grid.minimumWidth() * 3, 10)
     assert grid.height() < fiveAcross
     grid.close()
+
+
+def test_the_primary_and_secondary_swatches_get_a_white_outline(paletteRail, appController):
+    from PySide6.QtGui import QColor
+    from utils.data.canvas import NOTHING
+    state = appController.toolController.paintState
+    state.setColor(2)
+    state.setSecondaryColor(NOTHING)
+    grid = paletteRail._grid
+    assert grid._selected == {2, NOTHING}
+    image = grid.grab().toImage()
+    corner = grid._rect(2 + 1).topLeft()  # palette index 2 is slot 3, after the nothing swatch
+    assert QColor(image.pixel(corner)) == QColor("#ffffff")
+    plain = grid._rect(1 + 1).topLeft()
+    assert QColor(image.pixel(plain)) != QColor("#ffffff")

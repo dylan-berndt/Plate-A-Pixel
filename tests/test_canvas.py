@@ -250,7 +250,7 @@ def test_brush_outline_mask_is_circular_not_square_at_larger_radii():
     # canvas edge.
     big = Canvas(np.zeros((20, 20, 3), dtype=np.uint8), scale=1)
 
-    mask, top, left = big.brushOutlineMask((10, 10), radius=4)
+    mask, top, left = big.brushOutlineMask((10, 10), radius=9)  # the size is the brush's width
 
     assert mask.shape == (9, 9)
     assert mask[4, 4]  # center
@@ -325,9 +325,9 @@ def test_render_image_reflects_painting_and_recoloring(canvas):
 
     rendered = canvas.renderImage()
 
-    assert rendered.shape == canvas.image.shape
+    assert rendered.shape == canvas.image.shape[:2] + (4,)  # RGBA
     assert rendered.dtype == np.uint8
-    assert tuple(rendered[0, 0]) == (1, 2, 3)
+    assert tuple(rendered[0, 0]) == (1, 2, 3, 255)
     assert tuple(canvas.image[0, 0]) != (1, 2, 3)  # `image` is import-time only
 
 
@@ -336,3 +336,19 @@ def test_an_explicit_color_map_is_used_instead_of_matching_pixels(pixel_art_imag
     forced = np.zeros_like(reference.map)
     restored = Canvas(reference.image, scale=reference.scale, palette=reference.palette, colorMap=forced)
     assert np.array_equal(restored.map, forced)
+
+
+def test_small_brush_sizes_are_a_pixel_a_square_a_cross_and_a_round_4x4():
+    big = Canvas(np.zeros((9, 9, 3), dtype=np.uint8), scale=1)
+
+    def shape(size):
+        mask, top, left = big.brushOutlineMask((4, 4), size)
+        return ["".join("#" if v else "." for v in row) for row in mask]
+
+    assert shape(1) == ["#"]
+    assert shape(2) == ["##", "##"]
+    assert shape(3) == [".#.", "###", ".#."]
+    assert shape(4) == [".##.", "####", "####", ".##."]
+    for size in range(1, 30):  # every size is exactly that many pixels across
+        mask, _, _ = Canvas(np.zeros((40, 40, 3), np.uint8), scale=1).brushOutlineMask((20, 20), size)
+        assert mask.shape == (size, size) and mask[size // 2].all()

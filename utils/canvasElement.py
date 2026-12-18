@@ -2,11 +2,14 @@ import math
 
 import numpy as np
 from PySide6.QtWidgets import QWidget, QVBoxLayout
-from PySide6.QtGui import QPainter, QImage, QColor, QPen, QPainterPath
-from PySide6.QtCore import Qt, QRectF, QPointF, QTimer, Signal
+from PySide6.QtGui import QPainter, QImage, QColor, QPen, QPainterPath, QCursor, QFont, QFontMetrics
+from PySide6.QtCore import Qt, QRect, QRectF, QPointF, QTimer, Signal
 
 from .ui import *
 from .ui.fonts import NATIVE_FONT_SIZE
+from .ui.elements import BubbleButton
+from .ui.nineSlice import paintBubble, BUBBLE_BORDER
+from .ui.sprites import STANDARD_SCALE
 from .data import *
 
 MIN_ZOOM = 0.1
@@ -293,23 +296,16 @@ class CanvasArtist(QWidget):
         pass
 
     def _paintEmptyState(self, painter: QPainter):
-        theme = self._theme
+        """The hint, in a bubble like a button's, on the art-pixel grid."""
         text = "Open an image to get started"
-
-        metrics = painter.fontMetrics()
-        textRect = metrics.boundingRect(text)
-        paddingX, paddingY = 24, 16
-        boxWidth = textRect.width() + paddingX * 2
-        boxHeight = textRect.height() + paddingY * 2
-        box = QRectF(
-            (self.width() - boxWidth) / 2, (self.height() - boxHeight) / 2, boxWidth, boxHeight,
+        s = STANDARD_SCALE
+        width = painter.fontMetrics().horizontalAdvance(text) + 2 * (BUBBLE_BORDER + 8 * s)
+        height = BubbleButton.HEIGHT
+        box = QRect(
+            (self.width() - width) // 2 // s * s, (self.height() - height) // 2 // s * s, width, height,
         )
-
-        painter.setPen(QPen(QColor(theme.ink), 1.5))
-        painter.setBrush(QColor(theme.paper))
-        painter.drawRoundedRect(box, 8, 8)
-
-        painter.setPen(QColor(theme.clay500))
+        paintBubble(painter, box)
+        painter.setPen(QColor(self._theme.ink))
         painter.drawText(box, Qt.AlignCenter, text)
 
     def _paintChecker(self, painter: QPainter):
@@ -330,11 +326,11 @@ class CanvasArtist(QWidget):
 
     def _paintImage(self, painter: QPainter, canvas, cell, origin):
         rows, cols = canvas.map.shape
-        # canvas.map indexes into the palette; palette.colors[map] broadcasts
-        # that into an (rows, cols, 3) RGB grid reflecting any live recolor.
-        rgb = np.ascontiguousarray(canvas.palette.colors[canvas.map], dtype=np.uint8)
-        self._imageBuffer = rgb  # keep alive - QImage doesn't copy the buffer it wraps
-        image = QImage(rgb.data, cols, rows, rgb.strides[0], QImage.Format_RGB888)
+        # Every pixel's palette color, reflecting any live recolor, with
+        # NOTHING pixels transparent over the checkerboard.
+        rgba = np.ascontiguousarray(canvas.renderImage())
+        self._imageBuffer = rgba  # keep alive - QImage doesn't copy the buffer it wraps
+        image = QImage(rgba.data, cols, rows, rgba.strides[0], QImage.Format_RGBA8888)
         target = QRectF(origin.x(), origin.y(), cell * cols, cell * rows)
         painter.drawImage(target, image)
 
@@ -694,8 +690,8 @@ class LayerCanvasArtist(CanvasArtist):
     the same "empty" test pixelPlan.py's own PixelPlan.empty uses) gets a
     flat, out-of-range tone instead of being read as a real low height.
     Height numbers are drawn on top when showLabels is on (see the View
-    menu's "Show Layer Numbers" toggle in appWindow.py), skipped below a
-    cell size where text would just be unreadable clutter.
+    menu's "Show Layer Numbers" toggle in appWindow.py) - see LABEL_GRID
+    for how they scale, and below which zoom they're skipped.
 
     Only what a pixel is filled with differs from CanvasArtist - the
     selection overlay/marching ants and all mouse routing (CanvasArea,
@@ -705,18 +701,25 @@ class LayerCanvasArtist(CanvasArtist):
     LOW_GRAY = 60
     HIGH_GRAY = 255
     UNASSIGNED_GRAY = 235
-    # The layer canvas shares its pane with the color canvas (see
-    # AppWindow's 2D page), so its cells are routinely half the width
-    # they'd be as a full-pane view - a threshold tuned for a full pane
-    # (originally 14) left labels never appearing for anything but a
-    # tiny canvas. 6 is close to the floor where a single digit is still
-    # legible at all.
-    MIN_LABEL_CELL = 6
+    # Height numbers are the app's pixel font at its native size, scaled
+    # with the canvas pixel: one canvas pixel is LABEL_GRID font pixels
+    # across, at every zoom (a digit is 3x5 of them). Below one screen
+    # pixel per font pixel the scaled glyphs would lose pixels, so the
+    # numbers only show from there up.
+    LABEL_GRID = 10
 
     def __init__(self, theme: Theme = None, **kwargs):
         super().__init__(theme=theme, **kwargs)
         self.showLabels = False
         self._layerRange = None
+        self._labelMasks = {}  # text -> its pixels at native size, cropped to its ink (see _labelMask)
+        # All the visible numbers as one image, kept until what it shows
+        # changes (see _labelOverlay): drawing a scaled image per pixel on
+        # every repaint is far too slow on a large canvas.
+        self._overlay = None
+        self._overlayBuffer = None
+        self._overlayKey = None
+        self._overlayLayers = None
 
     def setShowLabels(self, show: bool):
         self.showLabels = bool(show)
@@ -736,8 +739,11 @@ class LayerCanvasArtist(CanvasArtist):
         layers = canvas.layers
         assigned = layers >= 1
 
-        rgb = np.empty((rows, cols, 3), dtype=np.uint8)
-        rgb[..., 0], rgb[..., 1], rgb[..., 2] = self._hexToRgb(self._theme.clay300)
+        rgba = np.empty((rows, cols, 4), dtype=np.uint8)
+        rgba[..., 0], rgba[..., 1], rgba[..., 2] = self._hexToRgb(self._theme.clay300)
+        # A NOTHING pixel isn't there at all: transparent over the
+        # checkerboard, unlike a colored pixel with no height yet.
+        rgba[..., 3] = np.where(canvas.map == NOTHING, 0, 255)
 
         self._layerRange = None
         if assigned.any():
@@ -750,31 +756,97 @@ class LayerCanvasArtist(CanvasArtist):
                 (self.LOW_GRAY + (vals - lo) * ((self.HIGH_GRAY - self.LOW_GRAY) / span)).astype(np.uint8)
             )
             for channel in range(3):
-                rgb[..., channel][assigned] = gray
+                rgba[..., channel][assigned] = gray
 
-        self._imageBuffer = rgb  # keep alive - QImage doesn't copy the buffer it wraps
-        image = QImage(rgb.data, cols, rows, rgb.strides[0], QImage.Format_RGB888)
+        self._imageBuffer = rgba  # keep alive - QImage doesn't copy the buffer it wraps
+        image = QImage(rgba.data, cols, rows, rgba.strides[0], QImage.Format_RGBA8888)
         target = QRectF(origin.x(), origin.y(), cell * cols, cell * rows)
         painter.drawImage(target, image)
 
+    def _labelMask(self, text):
+        """`text` in the app font at its native size, unantialiased: a
+        boolean (rows, cols) array of the pixels it inks, cropped to them."""
+        mask = self._labelMasks.get(text)
+        if mask is None:
+            font = QFont(self._theme.fontFamily)
+            font.setPixelSize(NATIVE_FONT_SIZE)
+            font.setStyleStrategy(QFont.NoAntialias)
+            font.setHintingPreference(QFont.PreferNoHinting)
+            metrics = QFontMetrics(font)
+            image = QImage(metrics.horizontalAdvance(text) + 2, metrics.height() + 2, QImage.Format_ARGB32)
+            image.fill(Qt.transparent)
+            textPainter = QPainter(image)
+            textPainter.setFont(font)
+            textPainter.setPen(QColor("#000000"))
+            textPainter.drawText(1, 1 + metrics.ascent(), text)
+            textPainter.end()
+            pixels = np.frombuffer(image.constBits(), np.uint8, count=image.sizeInBytes())
+            alpha = pixels.reshape(image.height(), image.bytesPerLine())[:, 3:image.width() * 4:4] > 0
+            ys, xs = np.nonzero(alpha)
+            mask = alpha[ys.min():ys.max() + 1, xs.min():xs.max() + 1].copy() if len(ys) else alpha
+            self._labelMasks[text] = mask
+        return mask
+
+    @staticmethod
+    def _bgra(hexColor):
+        """An opaque color as Format_ARGB32_Premultiplied stores it in memory."""
+        color = QColor(hexColor)
+        return np.array([color.blue(), color.green(), color.red(), 255], dtype=np.uint8)
+
+    def _labelOverlay(self, layers, rows, cols, lo, hi):
+        """The numbers of the cells in `rows` x `cols` (two ranges) as one
+        image at native size, LABEL_GRID pixels per cell, transparent
+        between them - rebuilt only when those cells' heights, the layer
+        range (which picks each number's color) or the window changes."""
+        window = layers[rows.start:rows.stop, cols.start:cols.stop]
+        key = (rows.start, rows.stop, cols.start, cols.stop, lo, hi)
+        if self._overlay is not None and key == self._overlayKey and np.array_equal(window, self._overlayLayers):
+            return self._overlay
+
+        grid = self.LABEL_GRID
+        height, width = window.shape[0] * grid, window.shape[1] * grid
+        buffer = np.zeros((height, width, 4), dtype=np.uint8)
+        ink, paper = self._bgra(self._theme.ink), self._bgra(self._theme.paper)
+        for value in np.unique(window[window >= 1]).tolist():
+            mask = self._labelMask(str(value))
+            ys, xs = np.nonzero(window == value)
+            maskYs, maskXs = np.nonzero(mask)
+            # Every inked pixel of every cell with this value at once.
+            pixelRows = (ys * grid + (grid - mask.shape[0]) // 2)[:, None] + maskYs[None, :]
+            pixelCols = (xs * grid + (grid - mask.shape[1]) // 2)[:, None] + maskXs[None, :]
+            inside = (pixelRows >= 0) & (pixelRows < height) & (pixelCols >= 0) & (pixelCols < width)
+            buffer[pixelRows[inside], pixelCols[inside]] = ink if self._heightGray(value, lo, hi) > 140 else paper
+
+        self._overlayBuffer = buffer  # keep alive - QImage doesn't copy the buffer it wraps
+        self._overlay = QImage(buffer.data, width, height, width * 4, QImage.Format_ARGB32_Premultiplied)
+        self._overlayKey = key
+        self._overlayLayers = window.copy()
+        return self._overlay
+
     def _paintOverlay(self, painter: QPainter, canvas, cell, origin):
-        if not self.showLabels or cell < self.MIN_LABEL_CELL or self._layerRange is None:
+        """Each assigned pixel's height, centred on the LABEL_GRID: the
+        native-size number scaled by the pixel's size, so it keeps its size
+        and place relative to the pixel at any zoom. Dark on light grays,
+        light on dark. Only the cells on screen are drawn."""
+        scale = cell / self.LABEL_GRID
+        if not self.showLabels or scale < 1 or self._layerRange is None:
             return
         lo, hi = self._layerRange
         layers = canvas.layers
-        ys, xs = np.nonzero(layers >= 1)
-
-        font = painter.font()
-        # 1x or 2x the pixel font's grid, whichever fits - never between.
-        font.setPixelSize(NATIVE_FONT_SIZE * (2 if cell >= 24 else 1))
-        painter.setFont(font)
-
-        for y, x in zip(ys.tolist(), xs.tolist()):
-            value = int(layers[y, x])
-            gray = self._heightGray(value, lo, hi)
-            painter.setPen(QColor("#101010" if gray > 140 else "#f5f0ea"))
-            rect = QRectF(origin.x() + x * cell, origin.y() + y * cell, cell, cell)
-            painter.drawText(rect, Qt.AlignCenter | Qt.TextDontClip, str(value))
+        totalRows, totalCols = layers.shape
+        # The cells the pane shows, plus one on each side so a number a
+        # little wider than its pixel isn't cut at the pane's edge.
+        rows = range(max(0, math.floor(-origin.y() / cell) - 1),
+                     min(totalRows, math.ceil((self.height() - origin.y()) / cell) + 1))
+        cols = range(max(0, math.floor(-origin.x() / cell) - 1),
+                     min(totalCols, math.ceil((self.width() - origin.x()) / cell) + 1))
+        if not rows or not cols:
+            return
+        overlay = self._labelOverlay(layers, rows, cols, lo, hi)
+        painter.drawImage(
+            QRectF(origin.x() + cols.start * cell, origin.y() + rows.start * cell, len(cols) * cell, len(rows) * cell),
+            overlay,
+        )
 
 
 class CanvasArea(QWidget):
@@ -832,6 +904,7 @@ class CanvasArea(QWidget):
         # pointer sits still over the canvas would leave its last preview
         # outline stuck on screen forever.
         appController.toolController.activeToolChanged.connect(self.artist.clearBrushPreview)
+        appController.toolController.toolOptionsChanged.connect(self._refreshBrushPreview)
 
     def bindProject(self, projectController):
         self.artist.bindProject(projectController)
@@ -903,15 +976,25 @@ class CanvasArea(QWidget):
         active, uses the same clamped position the drag itself uses (see
         mouseMoveEvent above) so the preview keeps tracking at the canvas
         edge instead of vanishing mid-stroke; otherwise a plain hover
-        outside the canvas clears it instead of clamping into view."""
+        outside the canvas clears it instead of clamping into view. Not
+        drawn on a pane the tool doesn't work on (see Tool.pane)."""
+        self._showBrushPreviewAt(event.position())
+
+    def _refreshBrushPreview(self, tool=None):
+        """Redraws the outline where the pointer is now - after a shortcut
+        changed the brush size, with no mouse move to do it."""
+        if self.underMouse():
+            self._showBrushPreviewAt(QPointF(self.mapFromGlobal(QCursor.pos())))
+
+    def _showBrushPreviewAt(self, position):
         tool = self._appController.toolController.registry.activeTool
-        if tool is None or not tool.brushPreview:
+        if tool is None or not tool.brushPreview or not tool.worksOn(self._useLayers):
             self.artist.clearBrushPreview()
             return
 
         pos = (
-            self.artist.clampToCanvas(event.position()) if self._toolGestureActive else
-            self.artist.mouseToCanvas(event.position())
+            self.artist.clampToCanvas(position) if self._toolGestureActive else
+            self.artist.mouseToCanvas(position)
         )
         if pos is None:
             self.artist.clearBrushPreview()

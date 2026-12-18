@@ -1,3 +1,6 @@
+from ..data.canvas import NOTHING
+
+
 class PaintState:
     """What the paint tools draw with: two palette indexes - `color`
     (primary, left click) and `secondaryColor` (right click) - and a
@@ -11,7 +14,8 @@ class PaintState:
     it adds or deletes colors (see CanvasController.replacePalette), but an
     index can still be out of range for a *different*, smaller project
     after a tab switch, so tools go through `colorFor(palette)` rather
-    than reading `color` raw.
+    than reading `color` raw. A color can also be NOTHING (see
+    Canvas.NOTHING): painting it empties pixels, color and layer both.
 
     `layer` is a height. Below 1 means "no pixel here" (see
     Canvas.layers), so 0 is "empty" and a layer brush set to it erases.
@@ -35,13 +39,13 @@ class PaintState:
             listener()
 
     def setColor(self, index: int):
-        index = max(0, int(index))
+        index = max(NOTHING, int(index))
         if index != self.color:
             self.color = index
             self._notify()
 
     def setSecondaryColor(self, index: int):
-        index = max(0, int(index))
+        index = max(NOTHING, int(index))
         if index != self.secondaryColor:
             self.secondaryColor = index
             self._notify()
@@ -60,5 +64,6 @@ class PaintState:
 
     def colorFor(self, palette, secondary: bool = False) -> int:
         """The primary (or, with `secondary`, secondary) color, clamped
-        into `palette`'s range."""
-        return min(self.secondaryColor if secondary else self.color, len(palette) - 1)
+        into `palette`'s range. NOTHING stays NOTHING."""
+        color = self.secondaryColor if secondary else self.color
+        return color if color == NOTHING else min(color, len(palette) - 1)

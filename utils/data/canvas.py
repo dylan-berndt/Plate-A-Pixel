@@ -7,6 +7,14 @@ from PySide6.QtWidgets import QFileDialog
 from .palette import Palette
 from .colorNaming import autoNamesForUnnamed
 
+# The color map's "no color": a pixel that isn't there at all. It is the
+# same thing as an empty layer - a NOTHING pixel never has a layer, isn't
+# printed, and shows as the checkerboard. Painting NOTHING clears the
+# layer too, the layer tools skip NOTHING pixels, and deleting a palette
+# color leaves its pixels NOTHING. (A colored pixel with no layer yet is
+# still a pixel, just not given a height.)
+NOTHING = -1
+
 
 class Canvas:
     def __init__(self, image: np.array, scale: int = None, palette: Palette = None, layers: np.array = None,
@@ -60,6 +68,7 @@ class Canvas:
         # -1 means "no pixel placed here yet" (empty space); valid printed
         # pixels have a height of 1 or more, set later via the height brush.
         self.layers = layers if layers is not None else np.full_like(self.map, -1, dtype=np.int32)
+        self.layers[self.map == NOTHING] = -1  # a pixel that isn't there has no height
 
         self.selection = np.zeros_like(self.map, dtype=np.bool)
 
@@ -149,7 +158,7 @@ class Canvas:
         else:
             raise NotImplementedError("You Goober")
 
-    def regionMask(self, position, contiguous=True, diagonal=False, source=None):
+    def regionMask(self, position, contiguous=True, diagonal=False, source=None, within=None):
         """Boolean mask of every cell that "matches" the one at `position`
         in `source` (`self.map` - color - by default; the layer canvas
         passes `self.layers` so matching means same height instead - see
@@ -157,20 +166,27 @@ class Canvas:
         to that value anywhere; `contiguous=True` is only the connected
         run containing `position` (4- or 8-connected per `diagonal`).
         Shared by every bucket-style tool - select, color fill, layer fill
-        - which differ only in what they do with the mask."""
+        - which differ only in what they do with the mask.
+
+        `within` (the paint buckets pass editMask()) limits the region to
+        those cells: a contiguous run only spreads through them, so it
+        can't leave the selection and come back in somewhere else, and
+        starting outside them finds nothing."""
         source = self.map if source is None else source
         value = source[position]
 
         if not contiguous:
-            return source == value
+            return source == value if within is None else (source == value) & within
 
         mask = np.zeros_like(self.map, dtype=np.bool)
+        if within is not None and not within[position]:
+            return mask
         mask[position] = 1
         queue = deque([position])
 
         while queue:
             for pos in self.validNeighbors(queue.popleft(), diagonal):
-                if source[pos] == value and not mask[pos]:
+                if source[pos] == value and not mask[pos] and (within is None or within[pos]):
                     mask[pos] = 1
                     queue.append(pos)
 
@@ -181,14 +197,41 @@ class Canvas:
         test - see regionMask."""
         self.alterSelection(self.regionMask(position, contiguous, diagonal, source), mode)
 
+    def editMask(self):
+        """Which cells a paint edit (the brushes and buckets below) may
+        change: the selection - or, with nothing selected, every cell,
+        so painting doesn't need a Select All first."""
+        if self.selection.any():
+            return self.selection
+        return np.ones_like(self.selection)
+
+    def layerEditMask(self):
+        """editMask() without the NOTHING pixels: what a layer edit may
+        change, since a pixel that isn't there can't be given a height."""
+        return self.editMask() & (self.map != NOTHING)
+
+    def _setColor(self, where, colorIndex):
+        """Paints `colorIndex` on the cells `where` selects (a mask, or a
+        (window, mask) pair) - and, painting NOTHING, clears their layers."""
+        if isinstance(where, tuple):
+            window, mask = where
+            self.map[window][mask] = colorIndex
+            if colorIndex == NOTHING:
+                self.layers[window][mask] = -1
+        else:
+            self.map[where] = colorIndex
+            if colorIndex == NOTHING:
+                self.layers[where] = -1
+
     def bucketPaintColor(self, position, colorIndex, contiguous=True, diagonal=False, source=None):
-        """Paint-bucket: every cell regionMask() picks out becomes
-        `colorIndex`."""
-        self.map[self.regionMask(position, contiguous, diagonal, source)] = colorIndex
+        """Paint-bucket: every cell regionMask() picks out within
+        editMask() becomes `colorIndex` (NOTHING empties them)."""
+        self._setColor(self.regionMask(position, contiguous, diagonal, source, within=self.editMask()), colorIndex)
 
     def bucketPaintLayer(self, position, layer, contiguous=True, diagonal=False, source=None):
-        """Same, but assigns height `layer` instead of a color."""
-        self.layers[self.regionMask(position, contiguous, diagonal, source)] = layer
+        """Same, but assigns height `layer` instead of a color - within
+        layerEditMask(), so never to a NOTHING pixel."""
+        self.layers[self.regionMask(position, contiguous, diagonal, source, within=self.layerEditMask())] = layer
 
     def _circleMask(self, position, radius):
         """Local boolean mask of every cell strictly within `radius`
@@ -208,14 +251,26 @@ class Canvas:
         just the center - not a real behavior change in practice, since
         the slider never goes below 1; only direct Canvas API callers
         (and their tests) could ever pass 0."""
+        # `radius` is the brush size: its width in pixels. Small sizes are
+        # 1 pixel, a 2x2 square, a cross in a 3x3 and a 4x4 without its
+        # corners; larger ones round off into circles that wide. A cell is
+        # in when its centre lies within (size / 2)^2 - 0.5 (squared) of
+        # the stamp's centre, which sits on `position` for odd sizes and
+        # at its bottom-right corner for even ones.
+        size = int(radius)
         y, x = position
         rows, cols = self.map.shape
-        top = max(0, y - radius)
-        left = max(0, x - radius)
-        bottom = min(rows, y + radius + 1)
-        right = min(cols, x + radius + 1)
-        yGrid, xGrid = np.ogrid[top:bottom, left:right]
-        mask = (yGrid - y) ** 2 + (xGrid - x) ** 2 < radius ** 2
+        if size < 1:
+            return np.zeros((0, 0), dtype=bool), max(0, min(y, rows)), max(0, min(x, cols))
+        top0, left0 = y - (size - 1) // 2, x - (size - 1) // 2
+        centre = (size - 1) / 2.0
+        offsets = np.arange(size) - centre
+        full = offsets[:, None] ** 2 + offsets[None, :] ** 2 <= max((size / 2.0) ** 2 - 0.5, 0.0)
+        top, left = max(0, top0), max(0, left0)
+        bottom, right = min(rows, top0 + size), min(cols, left0 + size)
+        if bottom <= top or right <= left:
+            return np.zeros((0, 0), dtype=bool), top, left
+        mask = full[top - top0:bottom - top0, left - left0:right - left0]
         return mask, top, left
 
     def brushSelect(self, position, radius, mode="replace"):
@@ -227,40 +282,76 @@ class Canvas:
         newSelection[top:top + mask.shape[0], left:left + mask.shape[1]] = mask
         self.alterSelection(newSelection, mode)
 
+    def _paintStamp(self, position, radius, layer=False):
+        """The cells a paint brush stamp at `position` changes: the
+        _circleMask circle clipped to editMask() - or with `layer`, to
+        layerEditMask(). Returns (window, mask) - `window` the slices of
+        the circle's bounding box, `mask` a boolean array that shape - so
+        `array[window][mask]` is the stamped cells."""
+        mask, top, left = self._circleMask(position, radius)
+        window = (slice(top, top + mask.shape[0]), slice(left, left + mask.shape[1]))
+        allowed = self.layerEditMask() if layer else self.editMask()
+        return window, mask & allowed[window]
+
     def brushPaintColor(self, position, radius, colorIndex):
         """Stamps `colorIndex` onto every cell brushSelect would select
-        (same circle - see _circleMask) without touching the selection."""
-        mask, top, left = self._circleMask(position, radius)
-        self.map[top:top + mask.shape[0], left:left + mask.shape[1]][mask] = colorIndex
+        (same circle - see _circleMask) without touching the selection,
+        only inside editMask(). NOTHING empties the cells."""
+        self._setColor(self._paintStamp(position, radius), colorIndex)
 
     def brushPaintLayer(self, position, radius, layer):
-        """Same stamp, assigning height `layer`. A `layer` below 1 is
-        "no pixel here" (see `layers`), so this doubles as the eraser."""
-        mask, top, left = self._circleMask(position, radius)
-        self.layers[top:top + mask.shape[0], left:left + mask.shape[1]][mask] = layer
+        """Same stamp, assigning height `layer` to every pixel that's there
+        (not NOTHING). A `layer` below 1 is "no height yet" (see `layers`),
+        so this doubles as the layer eraser."""
+        window, mask = self._paintStamp(position, radius, layer=True)
+        self.layers[window][mask] = layer
+
+    def brushShiftLayer(self, position, radius, direction, shifted):
+        """Same stamp, raising (`direction` 1) or lowering (-1) each cell's
+        height by exactly one - once per stroke: `shifted` is the stroke's
+        own map.shape mask of cells already moved, updated here, so
+        brushing back over an area doesn't keep stacking. An empty cell
+        (below 1) counts as height 0, so raising it places a pixel at 1
+        and lowering it does nothing; lowering a 1 empties the cell.
+        NOTHING pixels are skipped."""
+        window, mask = self._paintStamp(position, radius, layer=True)
+        mask &= ~shifted[window]
+        layers = self.layers[window]
+        if direction > 0:
+            layers[mask] = np.maximum(layers[mask], 0) + 1
+        else:
+            mask &= layers >= 1
+            layers[mask] -= 1
+        shifted[window] |= mask
 
     def replacePalette(self, palette, sources):
         """Swaps in `palette`, an edited copy of this one: its entry i came
         from old entry `sources[i]`, or is new if that's None. Pixels follow
         their color to its new index; pixels of a color that's gone (deleted)
-        take the remaining color nearest to it, since every pixel needs one.
-        Returns the old-to-new index for every old entry."""
-        remap = [None] * len(self.palette)
+        become NOTHING, losing their layer too. Returns the old-to-new index
+        for every old entry, NOTHING for a deleted one."""
+        remap = [NOTHING] * len(self.palette)
         for new, old in enumerate(sources):
             if old is not None:
                 remap[old] = new
-        for old, new in enumerate(remap):
-            if new is None:
-                remap[old] = palette.nearestIndex(self.palette[old].color)
-        self.map = np.array(remap, dtype=np.int32)[self.map]
+        # One extra slot at the end: map's NOTHING (-1) indexes it, and
+        # stays NOTHING.
+        self.map = np.array(remap + [NOTHING], dtype=np.int32)[self.map]
+        self.layers[self.map == NOTHING] = -1
         self.palette = palette
         return remap
 
     def renderImage(self):
-        """The current picture - every cell's palette color - as an
-        (H, W, 3) uint8 array. Unlike `image`, this reflects painting and
-        recoloring; it's what Project.save writes."""
-        return self.palette.colors[self.map]
+        """The current picture as an (H, W, 4) RGBA uint8 array: every
+        pixel's palette color, opaque, and NOTHING pixels fully
+        transparent. Unlike `image`, this reflects painting and recoloring;
+        it's what Project.save writes and the canvas draws."""
+        rgba = np.zeros(self.map.shape + (4,), dtype=np.uint8)
+        there = self.map != NOTHING
+        if len(self.palette):
+            rgba[there, :3] = self.palette.colors[self.map[there]]
+        rgba[there, 3] = 255
+        return rgba
 
     def brushOutlineMask(self, position, radius):
         """Exactly the shape brushSelect above would stamp, without
@@ -271,7 +362,7 @@ class Canvas:
         return self._circleMask(position, radius)
 
     def transformSelection(self, direction=1):
-        self.layers[self.selection] += direction
+        self.layers[self.selection & (self.map != NOTHING)] += direction
 
     def selectAll(self):
         self.selection = np.ones_like(self.map, dtype=np.bool)

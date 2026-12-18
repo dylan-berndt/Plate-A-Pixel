@@ -4,6 +4,27 @@ from PySide6.QtGui import QAction, QKeySequence
 from ..data.preferences import Preferences, COMMANDS
 
 
+def shortcutsFor(sequence: str):
+    """The key sequences an action bound to `sequence` answers to: just
+    that one - except a lone symbol ("+", "]"), which also answers with
+    Shift held, since on many layouts the symbol is only typed with Shift
+    (US "+" is Shift+=) and Qt can report that press as Shift and "+"."""
+    shortcuts = [QKeySequence(sequence)]
+    if len(sequence) == 1 and not sequence.isalnum() and not sequence.isspace():
+        shortcuts.append(QKeySequence(f"Shift+{sequence}"))
+    return shortcuts
+
+
+def _onProject(action):
+    """A command handler that runs `action(projectController)` on the
+    active project, and does nothing with no project open."""
+    def handler(appController):
+        controller = appController.activeController
+        if controller is not None:
+            action(controller)
+    return handler
+
+
 class KeymapController(QObject):
     """Owns the user's Preferences (persisted keybinds) and one QAction
     per known Command (see utils/data/preferences.py), kept in sync with
@@ -23,16 +44,40 @@ class KeymapController(QObject):
 
     keybindsChanged = Signal()
 
-    # command id -> what it actually does, given a ProjectController.
+    # command id -> what it actually does, given the AppController.
     # Add an entry here (and to preferences.COMMANDS) to make a new
     # command bindable - this is deliberately the only place that maps a
     # command id to real behavior, so "what does this command do" always
-    # has exactly one answer.
+    # has exactly one answer. Project commands go through _onProject,
+    # which makes them a no-op with no project open; the tool commands
+    # work without one.
     _HANDLERS = {
-        "selectAll": lambda controller: controller.canvasController.selectAll(),
-        "deselectAll": lambda controller: controller.canvasController.deselectAll(),
-        "invertSelection": lambda controller: controller.canvasController.invertSelection(),
+        "undo": _onProject(lambda controller: controller.undo()),
+        "redo": _onProject(lambda controller: controller.redo()),
+        "selectAll": _onProject(lambda controller: controller.canvasController.selectAll()),
+        "deselectAll": _onProject(lambda controller: controller.canvasController.deselectAll()),
+        "invertSelection": _onProject(lambda controller: controller.canvasController.invertSelection()),
+        "brushSizeUp": lambda app: app.toolController.stepBrushSize(1),
+        "brushSizeDown": lambda app: app.toolController.stepBrushSize(-1),
+        "nextPaint": lambda app: app.toolController.stepPaintValue(1),
+        "previousPaint": lambda app: app.toolController.stepPaintValue(-1),
+        "viewCanvas": lambda app: app.toolController.requestView("Canvas"),
+        "viewLayer": lambda app: app.toolController.requestView("Layer"),
+        "viewMesh": lambda app: app.toolController.requestView("Mesh"),
+        "toolBrush": lambda app: app.toolController.selectAction("brush"),
+        "toolBucket": lambda app: app.toolController.selectAction("bucket"),
+        "toolEyedropper": lambda app: app.toolController.selectAction("eyedropper"),
+        "toolSelectBrush": lambda app: app.toolController.setActiveTool("brushSelect"),
+        "toolSelectBucket": lambda app: app.toolController.setActiveTool("wand"),
     }
+
+    # Commands no menu lists: AppWindow adds their actions to itself so
+    # their shortcuts still fire.
+    TOOL_COMMANDS = (
+        "brushSizeUp", "brushSizeDown", "nextPaint", "previousPaint",
+        "viewCanvas", "viewLayer", "viewMesh",
+        "toolBrush", "toolBucket", "toolEyedropper", "toolSelectBrush", "toolSelectBucket",
+    )
 
     def __init__(self, appController, preferences: Preferences = None, parent=None):
         super().__init__(parent)
@@ -48,13 +93,12 @@ class KeymapController(QObject):
 
     def _applyShortcuts(self):
         for command in COMMANDS:
-            self.actions[command.id].setShortcut(QKeySequence(self.preferences.keybind(command.id)))
+            self.actions[command.id].setShortcuts(shortcutsFor(self.preferences.keybind(command.id)))
 
     def _trigger(self, commandId):
-        controller = self._appController.activeController
         handler = self._HANDLERS.get(commandId)
-        if controller is not None and handler is not None:
-            handler(controller)
+        if handler is not None:
+            handler(self._appController)
 
     def setKeybind(self, commandId, sequence):
         """`sequence` is a Qt key-sequence string ("Ctrl+A"), or "" to

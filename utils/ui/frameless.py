@@ -76,15 +76,27 @@ class EdgeResizer(QObject):
     """Resizes a frameless `window` from its outer `margin` px: shows the
     resize cursor there and hands a press to the system's resize. Watches
     the QWindow rather than the widgets, which only see mouse moves while
-    tracking."""
+    tracking.
+
+    Qt can replace a window's QWindow after it's first created - the main
+    window's is swapped for an OpenGL one when it's shown, because the 3D
+    view is a QOpenGLWidget - so this follows the widget's WinIdChange
+    (and Show) and moves onto whichever QWindow is current."""
 
     def __init__(self, window, margin: int = 4):
         super().__init__(window)
         self._window = window
         self._margin = margin
         self._shownEdges = Qt.Edge(0)
-        window.winId()  # creates the QWindow to watch
-        window.windowHandle().installEventFilter(self)
+        self._handle = None
+        window.installEventFilter(self)
+        self._watchHandle()
+
+    def _watchHandle(self):
+        handle = self._window.windowHandle()
+        if handle is not None and handle is not self._handle:
+            handle.installEventFilter(self)
+            self._handle = handle
 
     def _edges(self, event):
         if self._window.isMaximized() or self._window.isFullScreen():
@@ -101,7 +113,14 @@ class EdgeResizer(QObject):
         self._shownEdges = edges
 
     def eventFilter(self, watched, event):
+        # The event type first, before touching any attribute: while the
+        # window is torn down Qt still sends it events, after Python may
+        # have cleared this object's attributes.
         kind = event.type()
+        if kind in (QEvent.WinIdChange, QEvent.Show):
+            if watched is self._window:
+                self._watchHandle()
+            return False
         if kind == QEvent.MouseMove and not event.buttons():
             self._showCursor(self._edges(event))
         elif kind == QEvent.Leave:

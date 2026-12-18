@@ -12,8 +12,8 @@ def computeMeshData(map_, layers, paletteLen, hollow, fastPreview, baseMargin, t
     calls this in-process, and ProjectController's live-preview worker
     submits it to a separate process instead (see its own module), since
     a module-level function is what a process pool needs to pickle as a
-    call target. Returns (meshes, warnings), matching Mesh.meshes/
-    .warnings."""
+    call target. Returns (meshes, pieces), matching Mesh.meshes/
+    .pieces."""
     canvasRows, canvasCols = map_.shape
     margin = baseMargin
     rows, cols = canvasRows + 2 * margin, canvasCols + 2 * margin
@@ -75,15 +75,16 @@ def computeMeshData(map_, layers, paletteLen, hollow, fastPreview, baseMargin, t
         meshes[color].append(triangles)
         perColorRoots.setdefault(color, []).append(root)
 
-    warnings = []
-    for color, roots in perColorRoots.items():
-        if len(roots) > 1:
-            warnings.append(f"Color {color} produced {len(roots)} disconnected parts.")
+    # How many separate pieces each color comes out as, and how many of
+    # those are a single pixel: {color: (pieces, singlePixels)}, the base
+    # color (paletteLen) included. Counts, not messages - the export
+    # dialog words them with the colors' names.
+    pieces = {}
     for (color, root), groupPlans in groups.items():
-        if len(groupPlans) == 1:
-            warnings.append(f"Isolated single-pixel part for color {color}.")
+        count, singles = pieces.get(color, (0, 0))
+        pieces[color] = (count + 1, singles + (len(groupPlans) == 1))
 
-    return meshes, warnings
+    return meshes, pieces
 
 
 class Mesh:
@@ -92,7 +93,7 @@ class Mesh:
     plainWalls per side, componentTriangles (pixelComponents.py) turns one
     connected group's plans into a hull, and everything below wires those
     together - grouping pixels into physically connected pieces per color
-    and collecting warnings along the way.
+    and counting each color's pieces along the way.
 
     fastPreview swaps that for componentTrianglesFast - a much cheaper but
     not-actually-watertight mesh, meant only for the live viewport while
@@ -131,13 +132,14 @@ class Mesh:
 
         # meshes[colorIndex] is a list of components - pixels of the same
         # color don't always end up physically connected (see the
-        # "disconnected parts" warnings below); each component is an
+        # piece counts below); each component is an
         # (N, 3) float array, 3 rows per triangle. The base plate isn't a color in
         # canvas.palette - it's appended as one extra entry past the real
         # colors (see _calculateMesh), so it comes back as just another
         # mesh, same as any color's.
         self.meshes = []
-        self.warnings = []
+        # {color: (pieces, singlePixels)} - see computeMeshData.
+        self.pieces = {}
 
     def _checkForUpdate(self):
         if self.canvas is None:
@@ -180,7 +182,7 @@ class Mesh:
         if not self._checkForUpdate():
             return
         self._refreshCaches()
-        self.meshes, self.warnings = computeMeshData(
+        self.meshes, self.pieces = computeMeshData(
             self.canvas.map, self.canvas.layers, len(self.canvas.palette),
             self.hollow, self.fastPreview, self.baseMargin, self.tubeMargin, self.wallThickness, self.bulgeSize,
         )

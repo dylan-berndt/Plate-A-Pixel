@@ -5,6 +5,7 @@ from .elements import SectionLabel, MonoText, TextButton, Theme
 from .sprites import STANDARD_SCALE
 from .swatches import SwatchGrid, CurrentColors, hexColor
 from .paletteEditor import PaletteEditorWindow
+from ..data.canvas import NOTHING
 
 
 class PaletteRail(QWidget):
@@ -96,10 +97,11 @@ class PaletteRail(QWidget):
             return
         palette = self._palette()
         if len(palette):
-            self._currentColors.setColors(
-                hexColor(palette[self._paintState.colorFor(palette)].color),
-                hexColor(palette[self._paintState.colorFor(palette, secondary=True)].color),
-            )
+            def shown(index):  # a color name, or None for "nothing"
+                return None if index == NOTHING else hexColor(palette[index].color)
+            primary, secondary = self._paintState.colorFor(palette), self._paintState.colorFor(palette, secondary=True)
+            self._currentColors.setColors(shown(primary), shown(secondary))
+            self._grid.setSelected({primary, secondary})
         self._layerLabel.setText(str(self._paintState.layer))
 
     # -- actions ---------------------------------------------------------

@@ -3,16 +3,18 @@
 from copy import deepcopy
 
 import numpy as np
-from PySide6.QtWidgets import QWidget, QHBoxLayout, QVBoxLayout, QLineEdit, QScrollArea
+from PySide6.QtWidgets import QWidget, QHBoxLayout, QVBoxLayout, QLineEdit, QScrollArea, QFileDialog
 from PySide6.QtGui import QColor, QPainter, QImage, QPixmap
 from PySide6.QtCore import Qt, QEvent
 
 from .elements import (
-    PopupWindow, BubbleButton, BubbleLineEdit, TextButton, ColorSwatch, NumberField, labelled, row, Theme,
+    PopupWindow, MessageWindow, BubbleButton, BubbleLineEdit, TextButton, ColorSwatch, NumberField, labelled, row,
+    Theme,
 )
 from .sprites import STANDARD_SCALE
 from .swatches import hexColor
 from ..data.colorNaming import autoNamesForUnnamed
+from ..data.palette import Palette
 
 S = STANDARD_SCALE
 
@@ -221,7 +223,8 @@ class PaletteEditorWindow(PopupWindow):
         self._hexEdit = BubbleLineEdit(theme=theme)
         self._hexEdit.setFixedSize(48 * S, BubbleButton.HEIGHT)
         self._hexEdit.editingFinished.connect(self._setHex)
-        rightLayout.addWidget(labelled("Hex", self._hexEdit, theme=theme), 0, Qt.AlignLeft)
+        # Alone on its row, so at the right edge - under the B field.
+        rightLayout.addWidget(labelled("Hex", self._hexEdit, theme=theme, alignRight=True))
 
         left = QVBoxLayout()
         left.setSpacing(2 * S)
@@ -243,8 +246,12 @@ class PaletteEditorWindow(PopupWindow):
         """)
         self._scroll.setFixedSize(self.LIST_WIDTH, right.sizeHint().height() - BubbleButton.HEIGHT - left.spacing())
         left.addWidget(self._scroll)
-        left.addWidget(row(TextButton("+", onClick=self._add, divider=False, tooltip="Add a color", theme=theme),
-                           None))
+        left.addWidget(row(TextButton("+", onClick=self._add, tooltip="Add a color", theme=theme),
+                           # A lambda: clicked() passes its `checked` flag, which must never
+                           # reach _importGpl as a path (False opened the console: a crash).
+                           TextButton("Import .gpl...", onClick=lambda: self._importGpl(), divider=False,
+                                      tooltip="Add the colors of a GIMP palette that aren't here yet", theme=theme),
+                           None, spacing=3 * S))
         columns.addLayout(left)
         columns.addWidget(right, 0, Qt.AlignTop)
 
@@ -259,7 +266,8 @@ class PaletteEditorWindow(PopupWindow):
         self._controller = controller
         self._load()
         if self._palette is not None and len(self._palette):
-            self._select(self._paintState.colorFor(self._palette))
+            # "Nothing" isn't a palette entry to edit: start on the first color.
+            self._select(max(0, self._paintState.colorFor(self._palette)))
 
     def _load(self):
         palette = self._controller.project.canvas.palette if self._controller is not None else None
@@ -273,10 +281,11 @@ class PaletteEditorWindow(PopupWindow):
             return
         primary, secondary = self._paintState.color, self._paintState.secondaryColor
         remap = self._controller.canvasController.replacePalette(deepcopy(self._palette), list(self._sources))
-        # The paint tools keep drawing with the same colors, wherever they moved.
-        if primary < len(remap):
+        # The paint tools keep drawing with the same colors, wherever they
+        # moved - NOTHING if that color was deleted, and NOTHING stays NOTHING.
+        if 0 <= primary < len(remap):
             self._paintState.setColor(remap[primary])
-        if secondary < len(remap):
+        if 0 <= secondary < len(remap):
             self._paintState.setSecondaryColor(remap[secondary])
         self._load()
 
@@ -360,6 +369,35 @@ class PaletteEditorWindow(PopupWindow):
         self._palette.rename(index, autoNamesForUnnamed(self._palette).get(index, ""))
         self._sources.append(None)
         self._selected = index
+        self._setChanged(True)
+        self._showPalette()
+
+    def _importGpl(self, path=None):
+        """Adds a GIMP palette's colors to the working copy - only those not
+        already in it (see Palette.merge) - naming any it leaves unnamed.
+        Like every edit here, it reaches the project on Apply."""
+        if self._palette is None:
+            return
+        if not isinstance(path, str):
+            path, _ = QFileDialog.getOpenFileName(self, "Import Palette", "", "GIMP Palettes (*.gpl)")
+            if not path:
+                return
+        try:
+            imported = Palette.loadGpl(path)
+        except (OSError, ValueError) as error:
+            MessageWindow.ask(self, "Can't Use That Palette", str(error), theme=self._theme)
+            return
+        added = self._palette.merge(imported)
+        if not added:
+            MessageWindow.ask(self, "Nothing New", f"All {len(imported)} colors in that palette are already here.",
+                              theme=self._theme)
+            return
+        names = autoNamesForUnnamed(self._palette)
+        for index in added:
+            if index in names:
+                self._palette.rename(index, names[index])
+        self._sources.extend([None] * len(added))
+        self._selected = added[0]
         self._setChanged(True)
         self._showPalette()
 

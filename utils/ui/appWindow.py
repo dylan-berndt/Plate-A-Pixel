@@ -15,6 +15,7 @@ from .statusBar import StatusBar
 from .settingsWindow import SettingsWindow
 from .elements import Panel, TabBar, ViewModeTabs, MessageWindow
 from .frameless import EdgeResizer
+from .focus import installClickAwayCommit
 
 
 class AppWindow(QMainWindow):
@@ -59,16 +60,24 @@ class AppWindow(QMainWindow):
         # The menu row is the title bar (see MenuBar). The min/max hints keep
         # the taskbar able to minimize and restore a frameless window.
         self.setWindowFlags(self.windowFlags() | Qt.FramelessWindowHint | Qt.WindowMinMaxButtonsHint)
-        EdgeResizer(self)
+        # Held, so the Python side of its event filter outlives __init__.
+        self._edgeResizer = EdgeResizer(self)
         applyAppStyle(self.theme)
+        installClickAwayCommit()
         self.setStyleSheet(self.theme.stylesheet())
 
         self._menuBar = MenuBar(appController, theme=self.theme)
+        self._menuBar.openImageRequested.connect(self.openImage)
         self._menuBar.exportRequested.connect(self._onExportRequested)
         self._menuBar.settingsRequested.connect(self._onSettingsRequested)
         self._menuBar.meshSettingsRequested.connect(self._onMeshSettingsRequested)
         self._menuBar.closeActiveTabRequested.connect(self._closeActiveTabFromMenu)
         self.setMenuBar(self._menuBar)
+        # No menu lists the tool shortcuts (brush size, next color/layer),
+        # so the window holds their actions for them to fire.
+        for commandId in appController.keymapController.TOOL_COMMANDS:
+            self.addAction(appController.keymapController.actions[commandId])
+        appController.toolController.viewRequested.connect(self.showView)
 
         central = QWidget()
         rootLayout = QVBoxLayout(central)
@@ -250,6 +259,15 @@ class AppWindow(QMainWindow):
         # See _installPage - switching pages can disturb stacking order
         # the same way installing one can.
         self._viewModeTabs.raise_()
+        # The tool shortcuts follow the view, and a color/layer tool
+        # switches to its counterpart (see ToolController.setView).
+        self._appController.toolController.setView(mode)
+
+    def showView(self, mode):
+        """Shows `mode` ("Canvas", "Layer" or "Mesh") as if its tab were
+        clicked - the Z/X/C shortcuts (ToolController.viewRequested)."""
+        self._viewModeTabs.setActive(mode)
+        self._setViewMode(mode)
 
     def setExportHandler(self, handler):
         """`handler` is called with no arguments when File > Export is
@@ -292,10 +310,34 @@ class AppWindow(QMainWindow):
 
     # -- tab strip -----------------------------------------------------
 
+    IMAGE_FILTER = "Images (*.png *.jpg *.jpeg *.bmp *.gif *.webp)"
+
     def _newTab(self):
-        filePath, _ = QFileDialog.getOpenFileName(self, "Import Image", "", "PNG Files (*.png)")
-        if filePath:
-            self._appController.newProjectFromImage(filePath)
+        self.openImage()
+
+    def openImage(self, filePath=None):
+        """File > Open Image... and the + tab: pick an image, set up how it
+        comes in (ImportImageDialog), and open it as a new project. Returns
+        the new ProjectController, or None if nothing was opened."""
+        import os
+        from ..importDialog import ImportImageDialog
+        from ..data.imageImport import loadImage
+
+        if filePath is None:
+            filePath, _ = QFileDialog.getOpenFileName(self, "Open Image", "", self.IMAGE_FILTER)
+            if not filePath:
+                return None
+        name = os.path.splitext(os.path.basename(filePath))[0]
+        try:
+            image = loadImage(filePath)
+        except (OSError, ValueError) as error:
+            MessageWindow.ask(self, "Can't Open That Image", str(error), theme=self.theme)
+            return None
+        dialog = ImportImageDialog(image, name, theme=self.theme, parent=self)
+        dialog.exec()
+        if dialog.canvas is None:
+            return None
+        return self._appController.newProjectFromCanvas(dialog.canvas, name)
 
     def _selectTab(self, index):
         self._appController.setActiveProject(index)

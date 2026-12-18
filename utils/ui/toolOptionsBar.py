@@ -41,7 +41,12 @@ class ToolOptionsBar(Panel):
         self._layout.addWidget(self._redoButton)
 
         self._toolController.activeToolChanged.connect(self._rebuild)
+        self._toolController.toolOptionsChanged.connect(self._onToolOptionsChanged)
         self._rebuild(self._toolController.registry.activeTool)
+
+    def _onToolOptionsChanged(self, tool):
+        if tool is self._toolController.registry.activeTool:
+            self._rebuild(tool)
 
     def _rebuild(self, tool):
         while self._optionsLayout.count():

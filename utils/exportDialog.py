@@ -13,15 +13,42 @@ from .data import *
 from .meshElement import MeshElement
 
 
+def _count(n, word):
+    return f"{n} {word}" if n == 1 else f"{n} {word}s"
+
+
+def pieceSummary(pieces, palette):
+    """One line per color that prints as more than one piece or has
+    single-pixel pieces, by name, in palette order with the base plate
+    last: "Black: 152 pieces, 62 single pixels". `pieces` is
+    Mesh.pieces ({color: (pieces, singlePixels)}, the base plate at
+    len(palette))."""
+    lines = []
+    for color in sorted(pieces):
+        count, singles = pieces[color]
+        if count <= 1 and not singles:
+            continue
+        name = "Base" if color >= len(palette) else (palette[color].name or f"Color {color + 1}")
+        line = f"{name}: {_count(count, 'piece')}"
+        if singles:
+            line += f", {_count(singles, 'single pixel')}"
+        lines.append(line)
+    return lines
+
+
 class ExportDialog(PopupWindow):
     """File > Export: a live mesh preview (the main 3D view's MeshElement,
     smaller), the folder to write into, the cell size (the same
     CanvasController setters Mesh Settings uses, debounced the same way),
     and every check export needs: every color named, no two colors sharing
     a name (export writes one file per part into one folder, so they would
-    collide), and the mesh's warnings, so a disconnected or isolated part
-    shows up before slicing. Modal: main.py exec()s it."""
+    collide). Modal: main.py exec()s it.
 
+    How many pieces each color prints as (see pieceSummary) can be shown
+    under the checks too, but is off for now (SHOW_PIECES): printing one
+    color at a time, a color in many pieces is normal."""
+
+    SHOW_PIECES = False
     PREVIEW_SIZE = 280
     DEBOUNCE_MS = 200
 
@@ -67,20 +94,23 @@ class ExportDialog(PopupWindow):
         self._validationLabel = self._wrappedText("#a33")
         form.addWidget(self._validationLabel)
 
-        form.addWidget(SectionLabel("Warnings", theme=theme))
-        self._warningsLabel = self._wrappedText(theme.ink)
-        form.addWidget(self._warningsLabel)
+        if self.SHOW_PIECES:
+            form.addWidget(SectionLabel("Pieces", theme=theme))
+            self._piecesLabel = self._wrappedText(theme.ink)
+            form.addWidget(self._piecesLabel)
         form.addStretch(1)
 
         self._exportButton = BubbleButton("Export", onClick=self._doExport, theme=theme)
         form.addWidget(row(None, BubbleButton("Cancel", onClick=self.reject, theme=theme), self._exportButton))
 
         projectController.viewSettingsChanged.connect(self._refreshCellSizes)
-        projectController.meshReady.connect(self._refreshWarnings)
+        if self.SHOW_PIECES:
+            projectController.meshReady.connect(self._refreshPieces)
         projectController.paletteChanged.connect(self._refreshValidation)
 
         self._refreshCellSizes()
-        self._refreshWarnings()
+        if self.SHOW_PIECES:
+            self._refreshPieces()
         self._refreshValidation()
 
     def _wrappedText(self, color):
@@ -133,10 +163,12 @@ class ExportDialog(PopupWindow):
         self._destPreview.setText(self._destinationPath())
         self._exportButton.setEnabled(not problems and bool(self._folderNameEdit.text().strip()))
 
-    # -- warnings -----------------------------------------------------
+    # -- pieces -------------------------------------------------------
 
-    def _refreshWarnings(self):
-        self._warningsLabel.setText("\n".join(self._pc.project.mesh.warnings) or "None")
+    def _refreshPieces(self):
+        canvas = self._pc.project.canvas
+        self._piecesLabel.setText("\n".join(pieceSummary(self._pc.project.mesh.pieces, canvas.palette))
+                                    or "Every color prints as one piece")
 
     # -- export -------------------------------------------------------
 

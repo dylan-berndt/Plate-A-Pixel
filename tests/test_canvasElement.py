@@ -519,8 +519,21 @@ def test_hovering_with_brush_tool_active_sets_the_preview(appController, canvasA
     assert canvasArea.artist._brushPreview is not None
 
 
-def test_hovering_with_wand_tool_active_does_not_set_a_preview(appController, canvasArea):
-    appController.toolController.setActiveTool("wand")
+@pytest.mark.parametrize("name", ["wand", "bucketColor", "eyedropperColor", "eyedropperLayer"])
+def test_hovering_with_a_bucket_or_eyedropper_outlines_the_one_pixel(appController, canvasArea, name):
+    appController.toolController.setActiveTool(name)
+
+    _moveTo(canvasArea, 60, 60)
+
+    preview = canvasArea.artist._brushPreview
+    assert preview is not None
+    row, col, size = preview
+    mask, _, _ = appController.activeController.project.canvas.brushOutlineMask((row, col), size)
+    assert mask.sum() == 1
+
+
+def test_no_outline_for_a_tool_on_a_pane_it_does_not_work_on(appController, canvasArea):
+    appController.toolController.setActiveTool("bucketLayer")  # canvasArea is the color pane
 
     _moveTo(canvasArea, 60, 60)
 
@@ -645,3 +658,73 @@ def test_right_click_does_nothing_for_a_tool_without_secondary(appController, pa
     assert not controller.project.canvas.selection.any()
     assert not controller.canUndo
     assert not paintArea._toolGestureActive
+
+
+# -- layer numbers ---------------------------------------------------------------
+
+def _labelInkBox(cell):
+    """The bounding box, relative to its cell, of the number drawn on the
+    top-left pixel of a layer canvas zoomed so a pixel is `cell` px wide."""
+    from utils.canvasElement import LayerCanvasArtist
+    from utils.data.canvas import Canvas
+    from utils.data.project import Project, ViewSettings
+    from utils.controllers.projectController import ProjectController
+    canvas = Canvas(make_pixel_art())
+    canvas.layers[:] = 1
+    canvas.layers[0, 0] = 7  # darkest of a 1..7 range: a light number on a dark pixel
+    artist = LayerCanvasArtist()
+    artist.resize(600, 600)
+    artist.bindProject(ProjectController(Project(canvas, viewSettings=ViewSettings(hollow=False, baseMargin=0))))
+    artist.setShowLabels(True)
+    artist.zoom = cell * 6 / 600
+    image = artist.grab().toImage()
+    origin = (600 - cell * 6) // 2
+    background = image.pixelColor(origin, origin)
+    inked = [(x, y) for y in range(cell) for x in range(cell)
+             if image.pixelColor(origin + x, origin + y) != background]
+    if not inked:
+        return None
+    xs, ys = zip(*inked)
+    return min(xs), min(ys), max(xs) + 1, max(ys) + 1
+
+
+def test_layer_numbers_scale_with_the_pixel():
+    # 20px and 30px pixels: 2 and 3 screen pixels per font pixel, so the
+    # number's box is exactly 1.5x - not the old jump between two font
+    # sizes partway through.
+    small, large = _labelInkBox(20), _labelInkBox(30)
+    assert small is not None and all(v % 2 == 0 for v in small)
+    assert large == tuple(v * 3 // 2 for v in small)
+
+
+def test_layer_numbers_are_hidden_below_one_screen_pixel_per_font_pixel():
+    from utils.canvasElement import LayerCanvasArtist
+    assert _labelInkBox(LayerCanvasArtist.LABEL_GRID) is not None
+    assert _labelInkBox(LayerCanvasArtist.LABEL_GRID - 2) is None
+
+def test_layer_numbers_are_cached_until_the_layers_change():
+    from PySide6.QtGui import QImage
+    from utils.canvasElement import LayerCanvasArtist
+    from utils.data.canvas import Canvas
+    from utils.data.project import Project, ViewSettings
+    from utils.controllers.projectController import ProjectController
+    canvas = Canvas(make_pixel_art())
+    canvas.layers[:] = 1
+    canvas.layers[0, 0] = 7
+    artist = LayerCanvasArtist()
+    artist.resize(600, 600)
+    artist.bindProject(ProjectController(Project(canvas, viewSettings=ViewSettings(hollow=False, baseMargin=0))))
+    artist.setShowLabels(True)
+    artist.zoom = 20 * 6 / 600
+    target = QImage(600, 600, QImage.Format_ARGB32_Premultiplied)
+
+    artist.render(target)
+    first = artist._overlay
+    artist.render(target)
+    assert artist._overlay is first  # nothing changed: reused
+
+    before = target.copy()
+    canvas.layers[0, 0] = 3  # same range, different number
+    artist.render(target)
+    assert artist._overlay is not first
+    assert target != before
