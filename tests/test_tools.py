@@ -92,33 +92,50 @@ def test_brush_select_tool_press_stamps_a_selection_around_the_position(controll
     assert canvas.selection.sum() == 4
 
 
-def test_brush_select_tool_drag_adds_to_the_selection(controller):
+DIAGONAL = [(i, i) for i in range(6)]
+
+
+def test_brush_select_tool_drag_adds_a_gapless_stroke(controller):
     tool = BrushSelectTool()
     tool.selections["size"] = 1  # smallest real brush - just the one cell
     tool.selections["mode"] = "add"
 
     tool.onPress(controller.canvasController, (0, 0))
-    tool.onDrag(controller.canvasController, (5, 5))
+    tool.onDrag(controller.canvasController, (5, 5))  # one fast jump: (1, 1)..(4, 4) skipped by the mouse
 
     canvas = controller.project.canvas
-    assert canvas.selection[0, 0]
-    assert canvas.selection[5, 5]
-    assert canvas.selection.sum() == 2
+    assert all(canvas.selection[cell] for cell in DIAGONAL)
+    assert canvas.selection.sum() == len(DIAGONAL)
 
 
 def test_brush_select_tool_drag_after_a_replace_press_still_builds_up_the_stroke(controller):
     tool = BrushSelectTool()
     tool.selections["size"] = 1  # smallest real brush - just the one cell
     tool.selections["mode"] = "replace"
+    controller.project.canvas.selection[5, 0] = True  # selected before the stroke
 
     tool.onPress(controller.canvasController, (0, 0))
     tool.onDrag(controller.canvasController, (5, 5))
 
-    # a naive "replace" on every sample would leave only (5, 5) selected
+    # The press replaces the old selection; a naive "replace" on every
+    # stamp would leave only (5, 5) selected.
     canvas = controller.project.canvas
-    assert canvas.selection[0, 0]
-    assert canvas.selection[5, 5]
-    assert canvas.selection.sum() == 2
+    assert not canvas.selection[5, 0]
+    assert all(canvas.selection[cell] for cell in DIAGONAL)
+    assert canvas.selection.sum() == len(DIAGONAL)
+
+
+def test_brush_select_tool_subtract_stroke_is_gapless_too(controller):
+    canvas = controller.project.canvas
+    canvas.selectAll()
+    tool = BrushSelectTool()
+    tool.selections.update(size=1, mode="subtract")
+
+    tool.onPress(controller.canvasController, (0, 0))
+    tool.onDrag(controller.canvasController, (5, 5))
+
+    assert not any(canvas.selection[cell] for cell in DIAGONAL)
+    assert canvas.selection.sum() == 36 - len(DIAGONAL)
 
 
 def test_tool_registry_defaults_to_the_first_tool():

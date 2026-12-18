@@ -14,6 +14,8 @@ class WandTool(FunctionalTool):
     picking a component out by its assigned height works the same way
     color-picking does on the color canvas."""
 
+    brushPreview = True  # no size option, so the outline is the one pixel clicked
+
     def __init__(self):
         super().__init__(
             name="wand",

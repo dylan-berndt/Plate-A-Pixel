@@ -28,7 +28,9 @@ class Tool:
       * `paintInputs` - which PaintState values the tool draws with or
         sets ("color" and/or "layer"), so the options bar can show them.
       * `brushPreview` - whether the canvas should trace a hover outline
-        of the tool's `size` option under the pointer.
+        of the tool's `size` option under the pointer - or, for a tool
+        with no size (the buckets, eyedroppers), of the one pixel it
+        would act on.
       * `editsProject` - whether a gesture with this tool changes the
         project at all. False (the eyedroppers) means ToolController
         doesn't open an undo gesture for it, so sampling never dirties a
@@ -37,12 +39,21 @@ class Tool:
         something to this tool. If so its onPress/onDrag/onRelease also
         accept `secondary=False` and get `secondary=True` for a right-
         click gesture; if not, a right click does nothing (ToolController
-        never starts a gesture for it)."""
+        never starts a gesture for it).
+      * `pane` - which canvas pane the tool works on: "color", "layer",
+        or None for both (the selection tools). On the other pane a
+        press starts nothing and the brush preview isn't drawn."""
 
     paintInputs = ()
     brushPreview = False
     editsProject = True
     supportsSecondary = False
+    pane = None
+
+    def worksOn(self, useLayers: bool) -> bool:
+        """Whether the tool acts on the pane a gesture starts on - the
+        layer pane if `useLayers`, else the color pane."""
+        return self.pane is None or self.pane == ("layer" if useLayers else "color")
 
     def __init__(self, name: str, options: dict, selections: dict):
         self.name = name
@@ -61,7 +72,9 @@ class FunctionalTool(Tool):
 
     onPress is the only handler a tool must implement - onDrag/onRelease
     default to no-ops for tools (like Wand) that only care about a single
-    click.
+    click. The defaults take `secondary` too: a supportsSecondary tool
+    that leaves one of them out (the eyedropper has no onRelease) still
+    gets `secondary=True` passed to it on a right-click gesture.
 
     `useLayers` says which canvas view the gesture started on (see
     CanvasArea/LayerCanvasArtist) - False for the color canvas, True for
@@ -76,10 +89,10 @@ class FunctionalTool(Tool):
     def onPress(self, controller, pos, useLayers=False):
         raise NotImplementedError
 
-    def onDrag(self, controller, pos, useLayers=False):
+    def onDrag(self, controller, pos, useLayers=False, secondary=False):
         pass
 
-    def onRelease(self, controller, pos, useLayers=False):
+    def onRelease(self, controller, pos, useLayers=False, secondary=False):
         pass
 
 

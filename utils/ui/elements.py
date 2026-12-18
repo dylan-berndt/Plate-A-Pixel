@@ -1,13 +1,13 @@
 from PySide6.QtWidgets import (
     QLabel, QLineEdit, QSlider, QPushButton, QComboBox, QDialog, QWidget,
-    QHBoxLayout, QVBoxLayout, QButtonGroup, QKeySequenceEdit,
+    QHBoxLayout, QVBoxLayout, QButtonGroup, QKeySequenceEdit, QScrollArea, QApplication,
 )
-from PySide6.QtCore import Qt, QEvent, QObject, QTimer
+from PySide6.QtCore import Qt, QEvent, QObject, QTimer, QRect, QSize
 from PySide6.QtGui import QPainter, QColor, QDoubleValidator, QKeySequence
 from .base import *
 from .nineSlice import paintBubble, BUBBLE_BORDER
 from .sprites import sprite, STANDARD_SCALE
-from .frameless import WindowDragger, toggleMaximized
+from .frameless import WindowDragger, EdgeResizer, toggleMaximized
 
 # How far text and controls sit in from a column's or bar's edge: the menu
 # names, the tool rail's headings and the options bar line up on it.
@@ -110,21 +110,71 @@ class MonoText(Text):
         self.setStyleSheet("background: transparent;")
 
 
-class TextInput(QLineEdit):
-    def __init__(self, placeholder="", **kwargs):
-        super().__init__(**kwargs)
-        self.setPlaceholderText(placeholder)
-
-
 class Slider(QSlider):
+    """A horizontal slider in the bubble art: a cream bubble track, blue up
+    to the handle, under a cream bubble handle the height of a button.
+    Click or drag anywhere along it to set the value; the wheel and arrow
+    keys still step it as a QSlider does."""
+
+    WIDTH = 48 * STANDARD_SCALE
+    TRACK = 7 * STANDARD_SCALE
+    HANDLE = 7 * STANDARD_SCALE
+
     def __init__(self, values: tuple, handleValue, defaultValue=None, **kwargs):
         super().__init__(Qt.Horizontal, **kwargs)
         self.setMinimum(values[0])
         self.setMaximum(values[1])
         self.setValue(values[0] if defaultValue is None else defaultValue)
+        self.setFixedSize(self.WIDTH, BubbleButton.HEIGHT)
+        self.setCursor(Qt.PointingHandCursor)
 
         self.handleValue = handleValue
         self.valueChanged.connect(self.handleValue)
+
+    def _fraction(self):
+        return (self.value() - self.minimum()) / max(1, self.maximum() - self.minimum())
+
+    def handleX(self):
+        """The handle's left edge, on the art-pixel grid."""
+        span = (self.width() - self.HANDLE) // STANDARD_SCALE
+        return round(self._fraction() * span) * STANDARD_SCALE
+
+    def valueAt(self, x):
+        """The value that puts the handle's middle nearest to `x`."""
+        fraction = (x - self.HANDLE / 2) / max(1, self.width() - self.HANDLE)
+        fraction = min(1.0, max(0.0, fraction))
+        return self.minimum() + round(fraction * (self.maximum() - self.minimum()))
+
+    # QSlider's own mouse handling places the handle where the native
+    # style would draw it, not where paintEvent below does.
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self.setSliderDown(True)
+            self.setValue(self.valueAt(event.position().x()))
+        event.accept()
+
+    def mouseMoveEvent(self, event):
+        if self.isSliderDown():
+            self.setValue(self.valueAt(event.position().x()))
+        event.accept()
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.LeftButton and self.isSliderDown():
+            self.setSliderDown(False)
+        event.accept()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setOpacity(1 if self.isEnabled() else 0.5)
+        x = self.handleX()
+        top = (self.height() - self.TRACK) // 2
+        paintBubble(painter, QRect(0, top, self.width(), self.TRACK))
+        # The blue part is its own bubble, ending under the handle so its
+        # round right end never shows (paintBubble sets its own clip, so
+        # clipping the full track here wouldn't hold).
+        paintBubble(painter, QRect(0, top, x + self.HANDLE, self.TRACK), selected=True)
+        paintBubble(painter, QRect(x, 0, self.HANDLE, self.height()))
+        painter.end()
 
 
 class Dropdown(QComboBox):
@@ -197,8 +247,9 @@ class _TitleBar(QWidget):
 class PopupWindow(QDialog):
     """A small floating window drawn like the mockup's popups (Mesh
     Settings): a dark title bar with a close X - drag it to move the
-    window - over a flat body inside a black and then a white line. Put the
-    content in `body`, a QVBoxLayout. Not modal; Escape closes it."""
+    window - over a flat body, the whole window, title bar included,
+    inside a black and then a white line. Put the content in `body`, a
+    QVBoxLayout. Not modal; Escape closes it."""
 
     TITLE_HEIGHT = 12 * STANDARD_SCALE
 
@@ -209,23 +260,78 @@ class PopupWindow(QDialog):
         self._colors = [QColor(theme.paper), QColor(theme.ink), QColor(theme.clay400)]
 
         outer = QVBoxLayout(self)
-        line = STANDARD_SCALE
-        outer.setContentsMargins(0, 0, 0, 0)
+        frame = 2 * STANDARD_SCALE  # the white line and the black one
+        # The frame runs all the way round, title bar included: the bar
+        # sits inside it at its full height, so the window is that much
+        # taller and the title and close X sit in from the outline.
+        outer.setContentsMargins(frame, frame, frame, frame)
         outer.setSpacing(0)
-        outer.addWidget(_TitleBar(title, theme))
-        self.body = QVBoxLayout()
+        self._titleBar = _TitleBar(title, theme)
+        outer.addWidget(self._titleBar)
+
+        # The body scrolls vertically inside the frame, so the window can be
+        # made shorter than its content; it never scrolls sideways - the
+        # window's minimum width is the content's (see _fitToContent).
+        self._content = QWidget()
+        self._content.setAttribute(Qt.WA_TranslucentBackground)
+        self.body = QVBoxLayout(self._content)
         pad = 4 * STANDARD_SCALE
-        self.body.setContentsMargins(2 * line + pad, pad, 2 * line + pad, 2 * line + pad)
+        self.body.setContentsMargins(pad, pad, pad, pad)
         self.body.setSpacing(4 * STANDARD_SCALE)
-        outer.addLayout(self.body, 1)
+        self._scroll = QScrollArea()
+        self._scroll.setWidget(self._content)
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setFrameShape(QScrollArea.NoFrame)
+        self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._scroll.setStyleSheet(f"""
+            QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; }}
+            QScrollBar:vertical {{ background: {theme.clay500}; width: {self.SCROLLBAR_WIDTH}px; margin: 0; }}
+            QScrollBar::handle:vertical {{ background: {theme.ink}; min-height: {6 * STANDARD_SCALE}px; }}
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
+            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: none; }}
+        """)
+        outer.addWidget(self._scroll, 1)
+        self._frame = frame
+        self._fitted = False
+        # Resizable from its edges, like the main window.
+        self._edgeResizer = EdgeResizer(self)
+
+    SCROLLBAR_WIDTH = 3 * STANDARD_SCALE
+    MIN_BODY_HEIGHT = 30 * STANDARD_SCALE
+
+    def _fitToContent(self):
+        """Opens at the content's own size (no taller than the screen), and
+        never narrower than the content: it can only be made shorter, and
+        then scrolls."""
+        hint = self._content.sizeHint()
+        width = max(hint.width() + self.SCROLLBAR_WIDTH, self._titleBar.sizeHint().width()) + 2 * self._frame
+        chrome = self._titleBar.height() + 2 * self._frame
+        self.setMinimumSize(width, chrome + min(self.MIN_BODY_HEIGHT, hint.height()))
+        height = chrome + hint.height()
+        screen = self.screen() or QApplication.primaryScreen()
+        if screen is not None:
+            height = min(height, screen.availableGeometry().height())
+        self.resize(width, height)
+
+    def sizeHint(self):
+        hint = self._content.sizeHint()
+        return QSize(max(hint.width() + self.SCROLLBAR_WIDTH, self._titleBar.sizeHint().width()) + 2 * self._frame,
+                     self._titleBar.sizeHint().height() + hint.height() + 2 * self._frame)
+
+    def showEvent(self, event):
+        # Only the first time: after that the window keeps the size it was given.
+        if not self._fitted:
+            self._fitted = True
+            self._fitToContent()
+        super().showEvent(event)
 
     def paintEvent(self, event):
-        # White outside, black inside, then the body - the title bar paints
-        # over the top of all three.
+        # White outside, black inside, then the body; the title bar paints
+        # over the top of the body.
         painter = QPainter(self)
         for inset, color in enumerate(self._colors):
             d = inset * STANDARD_SCALE
-            painter.fillRect(self.rect().adjusted(d, 0, -d, -d), color)
+            painter.fillRect(self.rect().adjusted(d, d, -d, -d), color)
         painter.end()
 
 
@@ -712,6 +818,10 @@ class Tab(Panel):
     """One project tab. `dirty` shows a mark next to the project's name
     (ProjectController.isDirty)."""
 
+    # A long project name is cut short with "..." past this width (the full
+    # name is the tab's tooltip), so one tab can't take over the strip.
+    MAX_LABEL_WIDTH = 80 * STANDARD_SCALE
+
     def __init__(self, label: str, active: bool = False, dirty: bool = False,
                  onSelect=None, onClose=None, theme: Theme = None, **kwargs):
         theme = theme or Theme()
@@ -721,13 +831,28 @@ class Tab(Panel):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(8, 2, 2, 0)
         layout.setSpacing(4)
+        self.labelText = Text(label)
         self._dirtyMark = Text("")
-        for text in (Text(label), self._dirtyMark):
+        for text in (self.labelText, self._dirtyMark):
             text.setStyleSheet(f"color: {theme.paper};")
             layout.addWidget(text)
+        self.labelText.setText(self._shortened(label))
+        if self.labelText.text() != label:
+            self.setToolTip(label)
         self.setDirty(dirty)
         if onClose is not None:
             layout.addWidget(GlyphButton("X", onClick=onClose, color=theme.paper))
+
+    def _shortened(self, label):
+        """`label`, or as much of it as fits MAX_LABEL_WIDTH followed by
+        "..." (plain dots: the pixel font may have no ellipsis character)."""
+        metrics = self.labelText.fontMetrics()
+        if metrics.horizontalAdvance(label) <= self.MAX_LABEL_WIDTH:
+            return label
+        text = label
+        while text and metrics.horizontalAdvance(text.rstrip() + "...") > self.MAX_LABEL_WIDTH:
+            text = text[:-1]
+        return text.rstrip() + "..."
 
     def setDirty(self, dirty: bool):
         self._dirtyMark.setText(DIRTY_MARK if dirty else "")
@@ -756,10 +881,43 @@ class TabBar(Panel):
         self._tabs = []
         self.setFixedHeight(self.HEIGHT)
 
-        self._layout = QHBoxLayout(self)
+        # The tabs scroll sideways when they don't fit: a scroll area with no
+        # visible scrollbar, moved by the mouse wheel over the strip (see
+        # eventFilter) and kept on the active tab.
+        outer = QHBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        self._strip = QWidget()
+        self._strip.setAutoFillBackground(False)
+        self._layout = QHBoxLayout(self._strip)
         self._layout.setContentsMargins(0, 0, 0, 0)
         self._layout.setSpacing(3 * STANDARD_SCALE)
+        self._scroll = QScrollArea()
+        self._scroll.setWidget(self._strip)
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setFrameShape(QScrollArea.NoFrame)
+        self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._scroll.setAutoFillBackground(False)
+        self._scroll.viewport().setAutoFillBackground(False)
+        self._scroll.viewport().installEventFilter(self)
+        # Far more stretch than the spacer after "+": the strip takes the room it
+        # needs (up to its tabs' width - see _refit) before the spacer gets any.
+        outer.addWidget(self._scroll, 100)
+        # Outside the scrolling strip, so it never scrolls out of view: right
+        # after the tabs while they fit, pinned beside the strip when not.
         self._newTabButton = GlyphButton("+", onClick=onNewTab, color=theme.paper)
+        outer.addWidget(self._newTabButton)
+        outer.addStretch(1)
+
+    def eventFilter(self, watched, event):
+        # The wheel scrolls the tabs sideways (the strip has no other use for it).
+        if event.type() == QEvent.Wheel:
+            delta = event.angleDelta()
+            step = delta.y() if delta.y() else delta.x()
+            bar = self._scroll.horizontalScrollBar()
+            bar.setValue(bar.value() - step)
+            return True
+        return False
 
     def setTabs(self, entries):
         """entries: list of (label, active, dirty)."""
@@ -797,8 +955,27 @@ class TabBar(Panel):
             )
             self._layout.addWidget(tab)
             self._tabs.append(tab)
-        self._layout.addWidget(self._newTabButton)
-        self._layout.addStretch(1)  # packs the tabs left; each fills the strip's height
+        active = next((tab for tab, (_, isActive, _) in zip(self._tabs, entries) if isActive), None)
+        self._refit()
+        # Again once the new tabs are laid out (their real size isn't known
+        # until Qt has polished them), bringing the active one into view.
+        QTimer.singleShot(0, lambda: self._refit(active))
+
+    def _refit(self, active=None):
+        """The strip only as wide as its tabs, up to all the room there is,
+        so "+" sits right after them while they fit; then `active` scrolled
+        into view."""
+        try:
+            self._strip.adjustSize()
+            self._scroll.setMaximumWidth(self._strip.sizeHint().width())
+            if active is not None:
+                self._scroll.ensureWidgetVisible(active, 0, 0)
+        except RuntimeError:
+            pass  # replaced by a newer setTabs before this ran
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        QTimer.singleShot(0, self._refit)
 
     def setDirty(self, index: int, dirty: bool):
         if 0 <= index < len(self._tabs):
@@ -864,21 +1041,10 @@ def buildOptionWidget(option, currentValue, onChange, theme: Theme = None):
         bounds = (option.options.get("Minimum", 0), option.options.get("Maximum", 100))
         slider = Slider(bounds, onChange, defaultValue=currentValue)
 
-        valueField = TextInput()
-        valueField.setFixedWidth(36)
-        valueField.setText(str(currentValue))
-        valueField.setStyleSheet("padding: 1px 4px;")
-
-        slider.valueChanged.connect(lambda v: valueField.setText(str(v)))
-
-        def _onFieldEdited():
-            text = valueField.text().strip()
-            if not text.lstrip("-").isdigit():
-                valueField.setText(str(slider.value()))
-                return
-            slider.setValue(min(bounds[1], max(bounds[0], int(text))))
-
-        valueField.editingFinished.connect(_onFieldEdited)
+        valueField = NumberField(onChange=lambda value: slider.setValue(int(value)),
+                                 minimum=bounds[0], maximum=bounds[1], theme=theme)
+        valueField.setValue(slider.value())
+        slider.valueChanged.connect(valueField.setValue)
 
         return labelled(option.name, slider, valueField, theme=theme)
 

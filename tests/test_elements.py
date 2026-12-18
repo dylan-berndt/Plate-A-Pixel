@@ -26,7 +26,8 @@ def test_tab_bar_survives_repeated_set_tabs_with_deferred_deletion_flushed():
         # deterministic, rather than relying on processEvents() timing.
         QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)  # should not raise
 
-    assert bar._layout.count() == 4  # 2 tabs + the persistent new-tab button + the trailing stretch
+    assert bar._layout.count() == 2  # the 2 tabs; the new-tab button lives outside the scrolling strip
+    assert bar._newTabButton.parentWidget() is bar  # ...and survived every rebuild
 
 
 # -- buttons -------------------------------------------------------------------
@@ -99,3 +100,76 @@ def test_view_mode_tabs_stay_in_the_parents_top_right_corner():
     parent.resize(700, 300)
     assert tabs.geometry().right() == parent.width() - 1
     assert tabs.y() == 0
+
+
+# -- slider and the slider option row ------------------------------------------
+
+def test_slider_ends_map_to_its_minimum_and_maximum():
+    from utils.ui.elements import Slider
+    slider = Slider((1, 35), lambda v: None, defaultValue=10)
+    assert slider.valueAt(0) == 1
+    assert slider.valueAt(slider.width()) == 35
+    slider.setValue(1)
+    assert slider.handleX() == 0
+    slider.setValue(35)
+    assert slider.handleX() == slider.width() - Slider.HANDLE
+    slider.grab()
+
+
+def test_slider_click_sets_the_value_under_the_pointer():
+    from PySide6.QtCore import Qt, QPointF
+    from PySide6.QtTest import QTest
+    from utils.ui.elements import Slider
+    seen = []
+    slider = Slider((1, 35), seen.append, defaultValue=1)
+    QTest.mouseClick(slider, Qt.LeftButton, Qt.NoModifier, QPointF(slider.width() - 1, 5).toPoint())
+    assert slider.value() == 35
+    assert seen[-1] == 35
+
+
+def test_slider_option_keeps_its_number_field_in_step():
+    from utils.tools.tool import Options
+    from utils.ui.elements import Slider, NumberField, buildOptionWidget
+    chosen = []
+    widget = buildOptionWidget(Options("Brush Size", "slider", {"Minimum": 1, "Maximum": 35}), 4, chosen.append)
+    slider = widget.findChild(Slider)
+    field = widget.findChild(NumberField)
+    assert field.text() == "4"
+
+    slider.setValue(9)
+    assert field.text() == "9"
+
+    field.setText("50")  # past the maximum
+    field.editingFinished.emit()
+    assert slider.value() == 35 and field.text() == "35"
+    assert chosen[-1] == 35
+
+def test_long_tab_names_are_cut_short_with_the_full_name_as_a_tooltip():
+    from utils.ui.elements import Tab
+    short = Tab("fire1")
+    assert short.labelText.text() == "fire1" and short.toolTip() == ""
+    longName = "a very long project name that keeps on going and going"
+    tab = Tab(longName)
+    assert tab.labelText.text().endswith("...") and len(tab.labelText.text()) < len(longName)
+    assert tab.labelText.fontMetrics().horizontalAdvance(tab.labelText.text()) <= Tab.MAX_LABEL_WIDTH
+    assert tab.toolTip() == longName
+
+
+def test_the_tab_strip_scrolls_with_the_wheel_and_keeps_new_tab_visible():
+    from PySide6.QtCore import QPoint, QPointF, Qt
+    from PySide6.QtGui import QWheelEvent
+    from PySide6.QtWidgets import QApplication
+    bar = TabBar(onSelect=lambda i: None, onClose=lambda i: None, onNewTab=lambda: None)
+    bar.resize(300, TabBar.HEIGHT)
+    bar.setTabs([(f"project {i}", i == 9, False) for i in range(10)])
+    bar.show()
+    for _ in range(3):
+        QApplication.processEvents()
+    hbar = bar._scroll.horizontalScrollBar()
+    assert hbar.maximum() > 0 and hbar.value() > 0  # overflowing, on the active last tab
+    assert not bar._strip.isAncestorOf(bar._newTabButton)  # "+" never scrolls away
+    viewport = bar._scroll.viewport()
+    wheel = QWheelEvent(QPointF(5, 5), QPointF(viewport.mapToGlobal(QPoint(5, 5))), QPoint(0, 0),
+                        QPoint(0, 120 * 50), Qt.NoButton, Qt.NoModifier, Qt.NoScrollPhase, False)
+    QApplication.sendEvent(viewport, wheel)
+    assert hbar.value() == 0

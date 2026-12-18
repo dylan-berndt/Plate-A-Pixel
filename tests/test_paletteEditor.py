@@ -32,21 +32,36 @@ def test_replace_palette_keeps_pixels_on_their_colors():
     assert np.array_equal(canvas.renderImage(), before)
 
 
-def test_replace_palette_moves_a_deleted_colors_pixels_to_the_nearest_color():
+def test_replace_palette_leaves_a_deleted_colors_pixels_as_nothing():
+    from utils.data.canvas import NOTHING
     canvas = _canvas()
     old = deepcopy(canvas.palette)
     used = int(canvas.map.flat[0])
+    deletedPixels = canvas.map == used
+    canvas.layers[:] = 3
     palette = deepcopy(old)
     palette.remove(used)
     sources = [i for i in range(len(old)) if i != used]
     remap = canvas.replacePalette(palette, sources)
 
-    nearest = palette.nearestIndex(old[used].color)
-    assert remap[used] == nearest
+    assert remap[used] == NOTHING
     for oldIndex in sources:
         assert remap[oldIndex] == sources.index(oldIndex)
+    assert (canvas.map[deletedPixels] == NOTHING).all()
+    assert (canvas.layers[deletedPixels] == -1).all()  # gone, height and all
+    assert (canvas.layers[~deletedPixels] == 3).all()
     assert canvas.map.max() < len(palette)
-    assert int(canvas.map.flat[0]) == nearest
+    assert (canvas.renderImage()[deletedPixels, 3] == 0).all()
+
+
+def test_replace_palette_keeps_nothing_pixels_nothing():
+    from utils.data.canvas import NOTHING
+    canvas = _canvas()
+    canvas.map[0, 0] = NOTHING
+    palette = deepcopy(canvas.palette)
+    palette.add((1, 2, 3), "New")
+    canvas.replacePalette(palette, list(range(len(palette) - 1)) + [None])
+    assert canvas.map[0, 0] == NOTHING
 
 
 def test_palette_add_remove_and_nearest():
@@ -186,3 +201,81 @@ def test_plane_and_hex_set_the_selected_color(editor):
     editor._hexEdit.setText("nonsense")
     editor._hexEdit.editingFinished.emit()
     assert editor._hexEdit.text() == "#102030"
+
+
+# -- importing a .gpl into an open project's palette ------------------------------------
+
+def test_merge_adds_only_colors_that_are_new():
+    palette = Palette([(0, 0, 0), (255, 255, 255)])
+    palette.rename(0, "Ink")
+    other = Palette.fromGpl("GIMP Palette\n0 0 0 Black\n200 30 30 Brick\n200 30 30 Brick again\n10 10 10\n")
+    added = palette.merge(other)
+    assert added == [2, 3]
+    assert [tuple(e.color) for e in palette] == [(0, 0, 0), (255, 255, 255), (200, 30, 30), (10, 10, 10)]
+    assert [e.name for e in palette] == ["Ink", "", "Brick", ""]  # existing names untouched
+    assert palette.merge(other) == []  # all here now
+
+
+def _gpl(tmp_path, text):
+    path = tmp_path / "import.gpl"
+    path.write_text(text)
+    return str(path)
+
+
+def test_importing_a_gpl_adds_its_new_colors_on_apply(appController, editor, tmp_path):
+    palette = _palette(appController)
+    before = [tuple(e.color) for e in palette]
+    existing = before[0]
+    text = "GIMP Palette\n{} {} {} Same\n1 2 3 Midnight\n250 250 250\n".format(*existing)
+    editor._importGpl(_gpl(tmp_path, text))
+
+    working = [tuple(e.color) for e in editor._palette]
+    assert working == before + [(1, 2, 3), (250, 250, 250)]  # the matching one isn't duplicated
+    assert editor._palette[len(before)].name == "Midnight"
+    assert editor._palette[len(before) + 1].name  # an unnamed one gets a name
+    assert editor._selected == len(before)  # the first new color
+    assert [tuple(e.color) for e in _palette(appController)] == before  # not yet: waits for Apply
+
+    editor._apply()
+    assert [tuple(e.color) for e in _palette(appController)] == before + [(1, 2, 3), (250, 250, 250)]
+
+
+def test_importing_nothing_new_says_so_and_changes_nothing(appController, editor, tmp_path, monkeypatch):
+    from utils.ui import paletteEditor
+    said = []
+    monkeypatch.setattr(paletteEditor.MessageWindow, "ask", lambda *a, **k: said.append(a[2]))
+    colors = [tuple(e.color) for e in _palette(appController)]
+    text = "GIMP Palette\n" + "".join("{} {} {}\n".format(*c) for c in colors)
+    editor._importGpl(_gpl(tmp_path, text))
+    assert said and "already here" in said[0]
+    assert len(editor._palette) == len(colors)
+    assert not editor._changed
+
+
+def test_a_bad_gpl_is_reported(editor, tmp_path, monkeypatch):
+    from utils.ui import paletteEditor
+    said = []
+    monkeypatch.setattr(paletteEditor.MessageWindow, "ask", lambda *a, **k: said.append(a[1]))
+    editor._importGpl(_gpl(tmp_path, "not a palette"))
+    assert said == ["Can't Use That Palette"]
+
+def test_the_import_button_asks_for_a_file_and_imports_it(appController, editor, tmp_path, monkeypatch):
+    # Regression: the button's clicked(checked=False) reached _importGpl as
+    # its path, skipping the file picker and opening False - stdin - which
+    # crashed the app. This clicks the real button.
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from utils.ui import paletteEditor
+    from utils.ui.elements import TextButton
+    path = _gpl(tmp_path, "GIMP Palette\n1 2 3 Midnight\n")
+    asked = []
+
+    def pick(*args, **kwargs):
+        asked.append(True)
+        return path, ""
+
+    monkeypatch.setattr(paletteEditor.QFileDialog, "getOpenFileName", pick)
+    button = next(b for b in editor.findChildren(TextButton) if b.text() == "Import .gpl...")
+    QTest.mouseClick(button, Qt.LeftButton)
+    assert asked == [True]
+    assert tuple(editor._palette[len(editor._palette) - 1].color) == (1, 2, 3)

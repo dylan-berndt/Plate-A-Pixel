@@ -56,6 +56,9 @@ class MenuBar(QMenuBar):
     TEXT_TOP = 3 * STANDARD_SCALE  # as drawn; the item padding puts the names there, and the "|" matches
     PADDING_RIGHT = 2 * DIVIDER_GAP + STANDARD_SCALE - EDGE_INSET
 
+    # Open Image... goes through the Import Image dialog, which AppWindow
+    # owns (as it does the + tab's), so this only asks for it.
+    openImageRequested = Signal()
     exportRequested = Signal()
     settingsRequested = Signal()
     meshSettingsRequested = Signal()
@@ -80,9 +83,9 @@ class MenuBar(QMenuBar):
 
         fileMenu = ThemedMenu("File", theme, self)
         self.addMenu(fileMenu)
-        newAction = fileMenu.addAction("New From Image...")
-        newAction.triggered.connect(self._newFromImage)
-        openAction = fileMenu.addAction("Open...")
+        openImageAction = fileMenu.addAction("Open Image...")
+        openImageAction.triggered.connect(self.openImageRequested.emit)
+        openAction = fileMenu.addAction("Open Project...")
         openAction.setShortcut(QKeySequence.Open)
         openAction.triggered.connect(self._openProject)
         fileMenu.addSeparator()
@@ -102,15 +105,13 @@ class MenuBar(QMenuBar):
 
         editMenu = ThemedMenu("Edit", theme, self)
         self.addMenu(editMenu)
-        self._undoAction = editMenu.addAction("Undo")
-        self._undoAction.setShortcut(QKeySequence.Undo)
-        self._undoAction.triggered.connect(self._undo)
-        self._redoAction = editMenu.addAction("Redo")
-        self._redoAction.setShortcut(QKeySequence.Redo)
-        self._redoAction.triggered.connect(self._redo)
+        keymapController = appController.keymapController
+        self._undoAction = keymapController.actions["undo"]
+        self._redoAction = keymapController.actions["redo"]
+        editMenu.addAction(self._undoAction)
+        editMenu.addAction(self._redoAction)
 
         editMenu.addSeparator()
-        keymapController = appController.keymapController
         editMenu.addAction(keymapController.actions["selectAll"])
         editMenu.addAction(keymapController.actions["deselectAll"])
         editMenu.addAction(keymapController.actions["invertSelection"])
@@ -128,10 +129,13 @@ class MenuBar(QMenuBar):
 
         # The menu row is also the window's title bar: its controls at the
         # right, and dragging (or double-clicking) anywhere but a menu name.
-        # As drawn: the row is 10 art pixels tall, the controls 2 down from its top.
+        # The row is 10 art pixels tall; the controls sit level with the names.
         self.setFixedHeight(self.HEIGHT)
         controls = WindowControls()
-        controls.setContentsMargins(0, 2 * STANDARD_SCALE, 0, 0)
+        # On the same rows as the menu names and their "|" (TEXT_TOP): the
+        # 5-pixel controls in the 10-pixel row, as near centred as the pixel
+        # grid allows.
+        controls.setContentsMargins(0, self.TEXT_TOP, 0, 0)
         self.setCornerWidget(controls, Qt.TopRightCorner)
         WindowDragger(self, onDoubleClick=toggleMaximized, canStart=lambda pos: self.actionAt(pos) is None)
 
@@ -154,11 +158,6 @@ class MenuBar(QMenuBar):
         return self._viewMenu
 
     # -- File --------------------------------------------------------------
-
-    def _newFromImage(self):
-        filePath, _ = QFileDialog.getOpenFileName(self, "Import Image", "", "PNG Files (*.png)")
-        if filePath:
-            self._appController.newProjectFromImage(filePath)
 
     def _openProject(self):
         filePath, _ = QFileDialog.getOpenFileName(self, "Open Project", "", "Plate-A-Pixel Files (*.pap)")
@@ -183,16 +182,6 @@ class MenuBar(QMenuBar):
             controller.save(filePath)
 
     # -- Edit --------------------------------------------------------------
-
-    def _undo(self):
-        controller = self._appController.activeController
-        if controller is not None:
-            controller.undo()
-
-    def _redo(self):
-        controller = self._appController.activeController
-        if controller is not None:
-            controller.redo()
 
     def refreshUndoRedo(self):
         controller = self._appController.activeController

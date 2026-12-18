@@ -34,6 +34,11 @@ class AppController(QObject):
     def newProjectFromImage(self, filePath, name=None):
         return self._openProject(Project.fromImagePath(filePath, name=name))
 
+    def newProjectFromCanvas(self, canvas, name):
+        """A new project around a canvas already built - what the Import
+        Image dialog makes."""
+        return self._openProject(Project(canvas, name=name))
+
     def openProject(self, filePath):
         return self._openProject(Project.load(filePath))
 

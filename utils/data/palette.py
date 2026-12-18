@@ -1,6 +1,8 @@
 import numpy as np
 from dataclasses import dataclass, asdict
 
+from .colorSpace import nearestPaletteIndices
+
 
 @dataclass
 class PaletteEntry:
@@ -80,6 +82,60 @@ class Palette:
         """The index of the entry closest to `color` (straight RGB distance)."""
         distances = ((self.colors.astype(int) - np.array(color, dtype=int)) ** 2).sum(axis=1)
         return int(distances.argmin())
+
+    def merge(self, other):
+        """Appends every color of `other` (a Palette) that isn't here
+        already - an exact RGB match counts as here, and a color `other`
+        lists twice comes in once - with its name. Existing entries are
+        left alone. Returns the indices of the entries added."""
+        have = {tuple(entry.color) for entry in self._entries}
+        added = []
+        for entry in other:
+            color = tuple(int(c) for c in entry.color)
+            if color in have:
+                continue
+            have.add(color)
+            added.append(self.add(color, entry.name))
+        return added
+
+    def nearestIndices(self, rgb):
+        """Each (..., 3) color's nearest entry by LAB distance (see
+        colorSpace) - how imported pixels are matched to a palette."""
+        return nearestPaletteIndices(rgb, self.colors)
+
+    @staticmethod
+    def fromGpl(text: str):
+        """A palette from a GIMP palette (.gpl) file's text: a "GIMP
+        Palette" first line, optional "Name:"/"Columns:" lines and "#"
+        comments, then one "R G B name" line per color. The name is
+        optional, and "Untitled" (what many exporters write) counts as no
+        name, so auto-naming can give it one. Raises ValueError for text
+        that isn't a GIMP palette or has no colors."""
+        lines = text.splitlines()
+        if not lines or lines[0].strip() != "GIMP Palette":
+            raise ValueError("Not a GIMP palette: the first line isn't \"GIMP Palette\"")
+        entries = []
+        for number, line in enumerate(lines[1:], start=2):
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#") or ":" in stripped.split()[0]:
+                continue  # blank, a comment, or a "Name:"/"Columns:" header
+            parts = stripped.split(None, 3)
+            try:
+                color = tuple(int(part) for part in parts[:3])
+            except ValueError:
+                raise ValueError(f"Line {number} isn't a color: {stripped!r}") from None
+            if len(color) != 3 or not all(0 <= c <= 255 for c in color):
+                raise ValueError(f"Line {number} isn't a color: {stripped!r}")
+            name = parts[3].strip() if len(parts) > 3 else ""
+            entries.append(PaletteEntry(color=color, name="" if name.lower() == "untitled" else name))
+        if not entries:
+            raise ValueError("The palette has no colors")
+        return Palette(colors=None, entries=entries)
+
+    @staticmethod
+    def loadGpl(path: str):
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return Palette.fromGpl(f.read())
 
     def to_dict(self):
         return [entry.to_dict() for entry in self._entries]

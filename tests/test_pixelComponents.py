@@ -1,5 +1,6 @@
 from collections import Counter
 
+import numpy as np
 import pytest
 
 from utils.data.pixelPlan import Face, PixelPlan
@@ -404,3 +405,55 @@ def test_fast_preview_merges_a_large_uniform_blocks_walls_into_a_simple_box():
     fast = componentTrianglesFast(plans)
 
     assert len(fast) // 3 == 12
+
+
+# -- tube holes and inside corners (regression: tubes filled enclosed pixels) --------------
+
+def _bottomCovers(triangles, x, z):
+    """Whether any downward-facing triangle at the bed covers (x, z)."""
+    tris = np.asarray(triangles).reshape(-1, 3, 3)
+    for tri in tris:
+        a, b, c = tri
+        normal = np.cross(b - a, c - a)
+        if normal[1] >= 0 or not np.allclose(tri[:, 1], 0.0):
+            continue
+        (x0, z0), (x1, z1), (x2, z2) = tri[:, [0, 2]]
+        d = (z1 - z2) * (x0 - x2) + (x2 - x1) * (z0 - z2)
+        u = ((z1 - z2) * (x - x2) + (x2 - x1) * (z - z2)) / d
+        v = ((z2 - z0) * (x - x2) + (x0 - x2) * (z - z2)) / d
+        if u >= 0 and v >= 0 and u + v <= 1:
+            return True
+    return False
+
+
+def _volume(triangles):
+    t = np.asarray(triangles).reshape(-1, 3, 3)
+    return float(np.einsum("ij,ij->i", t[:, 0], np.cross(t[:, 1], t[:, 2])).sum() / 6.0)
+
+
+def test_merge_collinear_keeps_corners_that_appear_more_than_once():
+    from utils.data.pixelComponents import _mergeCollinear
+    square = [(0, 0)] * 3 + [(1, 0)] * 3 + [(1, 1)] * 3 + [(0, 1)] * 3
+    assert _mergeCollinear(square) == [(0, 0), (1, 0), (1, 1), (0, 1)]
+    assert _mergeCollinear([(0, 0), (1, 0), (2, 0), (2, 1), (0, 1)]) == [(0, 0), (2, 0), (2, 1), (0, 1)]
+
+
+def test_a_ring_leaves_an_enclosed_same_height_pixel_empty():
+    from utils.data.mesh import computeMeshData
+    colors = np.array([[0, 0, 0], [0, 1, 0], [0, 0, 0]], np.int32)
+    heights = np.full((3, 3), 2, np.int32)
+    meshes, _ = computeMeshData(colors, heights, 2, False, False, 0, 0.12, 0.1, 0.1)
+    ring = meshes[0][0]
+    assert not _bottomCovers(ring, 1.5, 1.5)
+    # cap: 8 cells + 0.1 flare round the outside (9.24); tube below it:
+    # (3 - 2 * 0.12)^2 inset outside, minus the enclosed cell (6.6176)
+    assert _volume(ring) == pytest.approx(9.24 + 6.6176, abs=1e-3)
+
+
+def test_a_tube_keeps_an_inside_corner_against_a_same_height_neighbour():
+    from utils.data.mesh import computeMeshData
+    colors = np.array([[0, 0], [0, 1]], np.int32)  # an L of color 0, color 1 in its corner
+    heights = np.full((2, 2), 2, np.int32)
+    meshes, _ = computeMeshData(colors, heights, 2, False, False, 0, 0.12, 0.1, 0.1)
+    lShape = meshes[0][0]
+    assert not _bottomCovers(lShape, 1.2, 1.2)  # just inside the other color's cell, off the corner

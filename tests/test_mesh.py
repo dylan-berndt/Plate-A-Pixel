@@ -57,10 +57,10 @@ def test_recompute_is_a_no_op_when_nothing_changed(two_color_canvas):
     mesh = Mesh()
     mesh.canvas = two_color_canvas
     mesh._calculateMesh()
-    firstWarnings = list(mesh.warnings)
+    firstPieces = dict(mesh.pieces)
 
     mesh._calculateMesh()
-    assert mesh.warnings == firstWarnings
+    assert mesh.pieces == firstPieces
 
 
 def test_same_color_same_height_neighbors_fuse_into_one_component(two_color_canvas):
@@ -73,7 +73,7 @@ def test_same_color_same_height_neighbors_fuse_into_one_component(two_color_canv
 
     blueIndex = two_color_canvas.map[0, 0]
     assert len(mesh.meshes[blueIndex]) == 1
-    assert mesh.warnings == []
+    assert mesh.pieces[blueIndex] == (1, 0)  # one piece, no lone pixels
 
 
 def test_different_height_neighbors_never_fuse_even_when_connected(two_color_canvas):
@@ -146,7 +146,9 @@ def test_fully_packed_checkerboard_has_no_bulge_connectivity():
     redIndex = canvas.map[0, 1]
     assert len(mesh.meshes[blueIndex]) == 2
     assert len(mesh.meshes[redIndex]) == 2
-    assert sum("disconnected parts" in w for w in mesh.warnings) == 2
+    # Each color is two diagonal single pixels: 2 pieces, both lone pixels.
+    assert mesh.pieces[blueIndex] == (2, 2)
+    assert mesh.pieces[redIndex] == (2, 2)
 
 
 def test_isolated_single_pixel_is_flagged(two_color_canvas):
@@ -156,7 +158,8 @@ def test_isolated_single_pixel_is_flagged(two_color_canvas):
     mesh.canvas = two_color_canvas
     mesh._calculateMesh()
 
-    assert any("Isolated single-pixel part" in w for w in mesh.warnings)
+    color = two_color_canvas.map[0, 0]
+    assert mesh.pieces[color] == (1, 1)
 
 
 def test_hollow_flag_adds_an_inner_shell_wall(two_color_canvas):

@@ -330,23 +330,35 @@ def test_an_edit_that_lands_while_the_previous_worker_is_still_running_still_get
     # A tiny test canvas computes fast enough that the first worker could
     # plausibly finish (and its queued meshComputed could even be
     # delivered, since qWait below pumps events) before this gets a chance
-    # to check - so make it artificially slow instead of racing a real one.
-    # Patches _MeshWorker's own method rather than Mesh._calculateMesh -
-    # see test_a_failing_mesh_computation_does_not_wedge_the_pipeline for why.
+    # to check - so the worker is held until the test lets it go, rather
+    # than slowed by a sleep the test races (a loaded machine can let a
+    # fixed sleep run out first). Patches _MeshWorker's own method rather
+    # than Mesh._calculateMesh - see
+    # test_a_failing_mesh_computation_does_not_wedge_the_pipeline for why.
+    import threading
     realComputeMeshData = _MeshWorker._computeMeshData
+    started = threading.Event()
+    release = threading.Event()
 
-    def slowComputeMeshData(self):
-        import time
-        time.sleep(0.1)
+    def heldComputeMeshData(self):
+        started.set()
+        release.wait(5)
         return realComputeMeshData(self)
 
-    monkeypatch.setattr(_MeshWorker, "_computeMeshData", slowComputeMeshData)
+    monkeypatch.setattr(_MeshWorker, "_computeMeshData", heldComputeMeshData)
     ready = spy(debounced_controller.meshReady)
 
     debounced_controller.canvasController.setMargin(1)
-    QTest.qWait(80)  # past the 60ms debounce window - the first worker has started...
-    assert debounced_controller._meshWorker is not None  # ...and is still in its 100ms sleep
+    # Past the 60ms debounce window, the first worker starts... (bounded,
+    # so a worker that never starts fails the test rather than hanging it)
+    for _ in range(500):
+        if started.is_set():
+            break
+        QTest.qWait(10)
+    assert started.is_set(), "the first mesh worker never started"
+    assert debounced_controller._meshWorker is not None  # ...and is held there
     debounced_controller.canvasController.setMargin(2)  # arrives while it's still running
+    release.set()
 
     waitForMeshWorker(debounced_controller)
 
