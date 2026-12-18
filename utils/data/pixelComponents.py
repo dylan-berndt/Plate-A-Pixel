@@ -140,12 +140,27 @@ def _signedArea(loop):
 
 
 def _mergeCollinear(loop):
-    n = len(loop)
+    """`loop` without the vertices that sit on a straight line between
+    their neighbours. Repeated vertices are dropped first: a tube's
+    inward-offset corner routes through the raw grid corner (see
+    _buildBoundarySolid), and where both sides are flush that adds the
+    same point three times - and a point next to its own copy always
+    looks collinear, so without this every such corner was deleted. A
+    hole with flush walls (one color enclosing another at the same height)
+    then shrank below 3 points and was dropped, leaving the tube solid
+    straight through the enclosed pixels."""
+    points = []
+    for point in loop:
+        if not points or point != points[-1]:
+            points.append(point)
+    while len(points) > 1 and points[0] == points[-1]:
+        points.pop()
+    n = len(points)
     out = []
     for i in range(n):
-        px, pz = loop[i - 1]
-        x, z = loop[i]
-        nx, nz = loop[(i + 1) % n]
+        px, pz = points[i - 1]
+        x, z = points[i]
+        nx, nz = points[(i + 1) % n]
         if (px == x == nx) or (pz == z == nz):
             continue
         out.append((x, z))
