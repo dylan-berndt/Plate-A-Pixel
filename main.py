@@ -17,7 +17,7 @@ from utils import *
 def openProjectsFromArguments(appController, arguments, parent=None):
     """Opens every *.pap path in `arguments` as its own tab - how a .pap
     double-clicked in Explorer reaches the app (the installer registers
-    `main.exe "%1"` as the .pap open command). Anything else is ignored. A
+    `Plate-A-Pixel.exe "%1"` as the .pap open command). Anything else is ignored. A
     file that fails to load gets a warning, not a crash, so one bad file
     can't stop the app from starting."""
     for path in arguments:
@@ -69,9 +69,9 @@ if __name__ == "__main__":
     # this file as __main__ in every worker process. Without this guard,
     # each worker would re-run the whole app (a second QApplication, a
     # second window) instead of just importing computeMeshData.
-    # freeze_support(): in the PyInstaller build a worker is main.exe run
-    # with multiprocessing's arguments - this turns that run into the
-    # worker and exits before main(). A no-op when run from source.
+    # freeze_support(): in a frozen build a worker is the exe run with
+    # multiprocessing's arguments - this turns that run into the worker
+    # and exits before main(). A no-op when run from source.
     import multiprocessing
     multiprocessing.freeze_support()
     main()
