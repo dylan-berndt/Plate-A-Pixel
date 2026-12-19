@@ -118,7 +118,9 @@ class EdgeResizer(QObject):
         # have cleared this object's attributes.
         kind = event.type()
         if kind in (QEvent.WinIdChange, QEvent.Show):
-            if watched is self._window:
+            # getattr: a WinIdChange arrives as the window's native
+            # handle is destroyed, which can be after that clearing.
+            if watched is getattr(self, "_window", None):
                 self._watchHandle()
             return False
         if kind == QEvent.MouseMove and not event.buttons():
