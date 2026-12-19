@@ -10,14 +10,25 @@
 ; 2. Compile this script: ISCC.exe packaging\installer.iss (or open it in
 ;    the Inno Setup Compiler). The installer lands in packaging\Output\.
 ;
-; MyAppVersion must match --file-version/--product-version in
-; pysidedeploy.spec, which stamp the exe's own version.
+; Releases are built by .github/workflows/release.yml from a pushed v*
+; tag, which stamps the tag's version into both the exe and this
+; installer (ISCC /DMyAppVersion=... /DMyAppNumericVersion=...). The
+; versions below are only the defaults for a local build: keep them in
+; step with --file-version/--product-version in pysidedeploy.spec.
 ;
 ; Code signing (not set up yet): sign Plate-A-Pixel.exe before compiling
 ; this script, and the setup .exe it produces after.
 
 #define MyAppName "Plate-A-Pixel"
-#define MyAppVersion "0.5.0"
+; Shown to the user and in the setup's file name; may carry a pre-release
+; suffix such as 0.6.0-rc.1.
+#ifndef MyAppVersion
+  #define MyAppVersion "0.5.0"
+#endif
+; Windows' own four-number version, with no suffix.
+#ifndef MyAppNumericVersion
+  #define MyAppNumericVersion "0.5.0.0"
+#endif
 #define MyAppPublisher "Dylan Berndt"
 #define MyAppExeName "Plate-A-Pixel.exe"
 ; Registry name for the .pap file type (see [Registry]). Like AppId, keep
@@ -33,7 +44,7 @@ AppId={{4510CB02-FD0B-4C49-8A42-91ADF3EEF53E}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-VersionInfoVersion={#MyAppVersion}.0
+VersionInfoVersion={#MyAppNumericVersion}
 ; Only the suggested folder - the user picks the real one on the
 ; destination page. {autopf} is Program Files for an all-users install
 ; and %LOCALAPPDATA%\Programs for a just-me install.

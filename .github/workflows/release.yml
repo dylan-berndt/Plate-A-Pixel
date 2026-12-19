@@ -1,0 +1,134 @@
+name: Release
+
+# Builds the Windows installer and publishes it as a GitHub release.
+#
+#   git tag v0.6.0
+#   git push origin v0.6.0
+#
+# The tag is the version: it's stamped into the exe and the installer, so
+# nothing in the repo needs bumping first. A tag with a suffix
+# (v0.6.0-rc.1) is published as a pre-release.
+#
+# Run by hand (Actions > Release > Run workflow - only offered once this
+# file is on the default branch) to build an installer without releasing
+# it: it's kept as the run's artifact instead.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to stamp the test build with
+        required: true
+        default: 0.0.0-dev
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read the version
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          $version = if ($env:GITHUB_EVENT_NAME -eq 'push') { $env:TAG -replace '^v', '' } else { $env:INPUT_VERSION }
+          if ($version -notmatch '^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?$') {
+            throw "'$version' isn't a version like 0.6.0 or 0.6.0-rc.1"
+          }
+          $numeric = "$($Matches[1]).$($Matches[2]).$($Matches[3]).0"
+          $prerelease = $Matches.ContainsKey(4)
+          Add-Content $env:GITHUB_OUTPUT "version=$version"
+          Add-Content $env:GITHUB_OUTPUT "numeric=$numeric"
+          Add-Content $env:GITHUB_OUTPUT "prerelease=$($prerelease.ToString().ToLower())"
+          Write-Host "Building $version (file version $numeric, pre-release: $prerelease)"
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements-dev.txt
+
+      - name: Test
+        run: python -m pytest -q
+
+      # pyside6-deploy has no flag for the exe's version, so it's written
+      # into the spec's Nuitka arguments for this build only.
+      - name: Stamp the version into pysidedeploy.spec
+        env:
+          NUMERIC: ${{ steps.version.outputs.numeric }}
+        run: |
+          $spec = Get-Content pysidedeploy.spec -Raw
+          $pattern = '--(file|product)-version=\S+'
+          if ([regex]::Matches($spec, $pattern).Count -ne 2) {
+            throw "pysidedeploy.spec should have one --file-version and one --product-version"
+          }
+          $spec = [regex]::Replace($spec, $pattern, "--`${1}-version=$env:NUMERIC")
+          Set-Content pysidedeploy.spec $spec -NoNewline
+          Select-String -Path pysidedeploy.spec -Pattern 'extra_args'
+
+      - name: Build the app
+        run: |
+          pyside6-deploy -c pysidedeploy.spec --force
+          if ($LASTEXITCODE -ne 0) { throw "pyside6-deploy failed" }
+          if (-not (Test-Path Plate-A-Pixel.dist\Plate-A-Pixel.exe)) {
+            throw "pyside6-deploy didn't write Plate-A-Pixel.dist\Plate-A-Pixel.exe"
+          }
+
+      - name: Build the installer
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          NUMERIC: ${{ steps.version.outputs.numeric }}
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "Installing Inno Setup failed" }
+          }
+          & $iscc "/DMyAppVersion=$env:VERSION" "/DMyAppNumericVersion=$env:NUMERIC" packaging\installer.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+          $installer = "packaging\Output\Plate-A-Pixel-$env:VERSION-Setup.exe"
+          if (-not (Test-Path $installer)) { throw "ISCC didn't write $installer" }
+          Add-Content $env:GITHUB_ENV "INSTALLER=$installer"
+
+      - name: Keep the test build
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v7
+        with:
+          name: Plate-A-Pixel-${{ steps.version.outputs.version }}-Setup
+          path: ${{ env.INSTALLER }}
+          if-no-files-found: error
+
+      # Re-running the job for a tag that already has a release replaces
+      # its installer instead of failing.
+      - name: Publish the release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.version.outputs.version }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+        run: |
+          gh release view $env:TAG *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:TAG $env:INSTALLER --clobber
+          } else {
+            $flags = @('--title', "Plate-A-Pixel $env:VERSION", '--generate-notes', '--verify-tag')
+            if ($env:PRERELEASE -eq 'true') { $flags += '--prerelease' }
+            gh release create $env:TAG $env:INSTALLER @flags
+          }
+          if ($LASTEXITCODE -ne 0) { throw "Publishing the release failed" }
