@@ -104,7 +104,7 @@ macos.permissions =
 mode = standalone
 
 # specify any extra nuitka arguments
-extra_args = --quiet --noinclude-qt-translations --windows-console-mode=disable --force-stderr-spec={TEMP}/Plate-A-Pixel-{PID}.err.txt --assume-yes-for-downloads --include-data-dir=assets/sprites=assets/sprites --include-data-dir=assets/fonts=assets/fonts --noinclude-data-files=assets/sprites/reference/*
+extra_args = --quiet --noinclude-qt-translations --windows-console-mode=disable --output-filename=Plate-A-Pixel.exe --company-name="Dylan Berndt" --product-name=Plate-A-Pixel --file-description=Plate-A-Pixel --file-version=0.5.0.0 --product-version=0.5.0.0 --force-stderr-spec={TEMP}/Plate-A-Pixel-{PID}.err.txt --assume-yes-for-downloads --include-data-dir=assets/sprites=assets/sprites --include-data-dir=assets/fonts=assets/fonts --noinclude-data-files=assets/sprites/reference/*
 
 [buildozer]
 

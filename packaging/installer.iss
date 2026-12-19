@@ -1,58 +1,61 @@
-; Plate-A-Pixel Windows installer script (Inno Setup).
+; Plate-A-Pixel Windows installer script (Inno Setup 6).
 ;
-; Prerequisite: build the app first with pyside6-deploy (run from the repo
-; root: `pyside6-deploy main.py`). That produces a standalone folder -
-; typically `main.dist\` next to main.py, containing main.exe and every
-; bundled dependency (PySide6, numpy, scipy, trimesh, manifold3d, ...).
-; Check what pyside6-deploy actually named that folder/exe on your machine
-; (it's configurable in the pysidedeploy.spec file it generates on first
-; run) and adjust SourceExeFolder/SourceExeName below to match - they will
-; not necessarily be exactly "main.dist"/"main.exe".
+; 1. Build the app from the repo root with pyside6-deploy:
+;      pyside6-deploy -c pysidedeploy.spec
+;    (with the venv active; on a machine that already has an older Nuitka,
+;    add --nuitka-version=4.3.5 once). It writes Plate-A-Pixel.dist\ next
+;    to main.py, holding Plate-A-Pixel.exe and everything it needs. Delete
+;    any old Plate-A-Pixel.dist\ first: pyside6-deploy copies over it
+;    without clearing it, so files from an older build would ship too.
+; 2. Compile this script: ISCC.exe packaging\installer.iss (or open it in
+;    the Inno Setup Compiler). The installer lands in packaging\Output\.
 ;
-; To build the installer: open this file in the Inno Setup Compiler (or
-; run `ISCC.exe packaging\installer.iss` from a command prompt) - it
-; writes the finished installer to packaging\Output\.
+; MyAppVersion must match --file-version/--product-version in
+; pysidedeploy.spec, which stamp the exe's own version.
 ;
-; Code signing: sign main.exe (inside SourceExeFolder) with signtool
-; BEFORE compiling this script, and sign the installer .exe this script
-; produces AFTER compiling it - see the project's own notes on this.
+; Code signing (not set up yet): sign Plate-A-Pixel.exe before compiling
+; this script, and the setup .exe it produces after.
 
 #define MyAppName "Plate-A-Pixel"
-#define MyAppVersion "0.1.0"
+#define MyAppVersion "0.5.0"
 #define MyAppPublisher "Dylan Berndt"
-#define MyAppExeName "main.exe"
-; Folder pyside6-deploy/Nuitka wrote the standalone build to, relative to
-; this .iss file's own location (packaging\) - "..\main.dist" assumes the
-; default Nuitka standalone naming convention (<script-name>.dist) with
-; main.py at the repo root right above packaging\. Update this if yours
-; differs.
-#define SourceExeFolder "..\main.dist"
+#define MyAppExeName "Plate-A-Pixel.exe"
+; Registry name for the .pap file type (see [Registry]). Like AppId, keep
+; it stable across releases.
+#define MyProgId "PlateAPixel.Project"
+; pyside6-deploy's output folder, relative to this file (packaging\).
+#define SourceExeFolder "..\Plate-A-Pixel.dist"
 
 [Setup]
-; A fresh, random GUID - generate your own (Tools > Generate GUID in the
-; Inno Setup IDE) and keep it forever once you have real users: Windows
-; uses this to recognize "this is the same app" across versions for
-; upgrades/uninstalls. Do not reuse this placeholder for a real release.
-AppId={{B3C1E4A0-3E9F-4C6A-9B0E-6B1E7C6E9B10}
+; Never change this once a release is out: Windows uses it to recognize
+; "this is the same app" across versions for upgrades/uninstalls.
+AppId={{4510CB02-FD0B-4C49-8A42-91ADF3EEF53E}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
+VersionInfoVersion={#MyAppVersion}.0
+; Only the suggested folder - the user picks the real one on the
+; destination page. {autopf} is Program Files for an all-users install
+; and %LOCALAPPDATA%\Programs for a just-me install.
 DefaultDirName={autopf}\{#MyAppName}
+; auto: the destination page shows on a first install and is skipped on
+; an upgrade, which goes into the folder already in use.
+DisableDirPage=auto
 DefaultGroupName={#MyAppName}
-; Per-user install (no admin prompt) is friendlier for a first release;
-; switch to "lowest" (system-wide, needs admin) later if you want every
-; user on a shared machine to see it without each installing separately.
+; Installs for the current user with no admin prompt, but the first page
+; asks "Install for me only / for all users"; all users needs admin.
 PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog
 OutputDir=Output
 OutputBaseFilename={#MyAppName}-{#MyAppVersion}-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-; Uncomment once you have an .ico (see also pysidedeploy.spec's own icon
-; field - use the same one for both so the taskbar and the installer
-; match):
-; SetupIconFile=icon.ico
-; UninstallDisplayIcon={app}\{#MyAppExeName}
+; Tells Explorer to refresh file icons after install/uninstall, so .pap
+; files pick up (or drop) the app's icon without a sign-out.
+ChangesAssociations=yes
+SetupIconFile=..\assets\Icon.ico
+UninstallDisplayIcon={app}\{#MyAppExeName}
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -61,9 +64,21 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
 
 [Files]
-; Pulls in the entire standalone build folder pyside6-deploy produced -
-; main.exe plus every bundled Python/Qt/native dependency next to it.
+; The whole standalone build folder: the exe plus every bundled
+; Python/Qt/native dependency next to it.
 Source: "{#SourceExeFolder}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Registry]
+; .pap file association. HKA = HKCU\Software\Classes for a just-me
+; install, HKLM's for an all-users one. .pap points at the ProgID, and the
+; ProgID gives the name Explorer shows, the icon (the exe's own, index 0)
+; and what double-click runs - main.py opens each *.pap argument as a tab
+; (see openProjectsFromArguments).
+Root: HKA; Subkey: "Software\Classes\.pap"; ValueType: string; ValueName: ""; ValueData: "{#MyProgId}"; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.pap\OpenWithProgids"; ValueType: string; ValueName: "{#MyProgId}"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\{#MyProgId}"; ValueType: string; ValueName: ""; ValueData: "{#MyAppName} Project"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\{#MyProgId}\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#MyAppExeName},0"
+Root: HKA; Subkey: "Software\Classes\{#MyProgId}\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
