@@ -87,7 +87,7 @@ def main():
         ExportDialog(controller, theme=window.theme, parent=window).exec()
 
     window.setExportHandler(openExportDialog)
-    splash.setProgress(1.0)
+    splash.finish()
     window.show()
     splash.close()
     # app.arguments(), not sys.argv: Qt strips its own options from it.
