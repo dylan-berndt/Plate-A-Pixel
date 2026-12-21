@@ -30,11 +30,11 @@ def test_the_bar_fills_up_to_its_progress():
     assert _barColorAt(splash, 0.95) == BUBBLE_BLUE
 
 
-def test_a_fast_load_is_held_to_the_minimum_time():
+def test_a_fast_load_holds_the_full_bar_for_the_minimum_time():
     start = time.perf_counter()
     splash = SplashScreen(minimumSeconds=0.3)
     splash.setProgress(0.9)
-    assert splash.progress() < 0.9
+    assert splash.progress() == 0.9  # the bar itself isn't slowed down
     splash.finish()
     assert splash.progress() == 1.0
     assert time.perf_counter() - start >= 0.29
@@ -43,8 +43,6 @@ def test_a_fast_load_is_held_to_the_minimum_time():
 def test_a_slow_load_is_not_made_any_longer():
     splash = SplashScreen(minimumSeconds=0.05)
     time.sleep(0.1)
-    splash.setProgress(0.5)
-    assert splash.progress() == 0.5  # follows the real loading, not the clock
     start = time.perf_counter()
     splash.finish()
     assert splash.progress() == 1.0

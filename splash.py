@@ -52,23 +52,19 @@ class SplashScreen(QWidget):
         return self._progress
 
     def setProgress(self, progress: float):
-        """Moves the bar to `progress` (0 to 1), but no further than a
-        MINIMUM_SECONDS-long load would have got by now, so a fast load
-        doesn't jump to the end and sit there. Draws it right away: the
-        event loop isn't running yet while the app loads."""
-        if self._minimumSeconds > 0:
-            progress = min(progress, self._clock.elapsed() / 1000 / self._minimumSeconds)
+        """Moves the bar to `progress` (0 to 1) and draws it right away:
+        the event loop isn't running yet while the app loads."""
         self._progress = min(max(progress, 0.0), 1.0)
         self.repaint()
         QApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
 
     def finish(self):
-        """Fills the rest of the bar, over whatever is left of the minimum
-        time - no wait at all if loading already took that long."""
+        """Fills the bar and holds it there for whatever is left of the
+        minimum time - no wait at all if loading already took that long."""
         self.setProgress(1.0)
-        while self._progress < 1.0:
+        while self._clock.elapsed() < self._minimumSeconds * 1000:
             QThread.msleep(15)
-            self.setProgress(1.0)
+            QApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
 
     def paintEvent(self, event):
         painter = QPainter(self)
