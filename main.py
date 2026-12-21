@@ -11,7 +11,9 @@ if sys.stderr is not None:
 
 from PySide6.QtGui import QSurfaceFormat
 from PySide6.QtWidgets import QApplication, QMessageBox
-from utils import *
+from splash import SplashScreen
+# utils is imported inside main(), once the splash screen is up: it pulls
+# in numpy, scipy and trimesh, which take seconds to load.
 
 
 def openProjectsFromArguments(appController, arguments, parent=None):
@@ -29,6 +31,27 @@ def openProjectsFromArguments(appController, arguments, parent=None):
             QMessageBox.warning(parent, "Couldn't open project", f"{path}\n\n{e}")
 
 
+def loadLibraries(splash):
+    """Imports the slow libraries one at a time, moving the splash
+    screen's bar after each. The fractions are roughly each one's share of
+    a cold start. utils would import them all anyway - this only splits the
+    wait up."""
+    import numpy
+    splash.setProgress(0.12)
+    import scipy.sparse
+    splash.setProgress(0.3)
+    import scipy.spatial
+    splash.setProgress(0.45)
+    import scipy.optimize
+    splash.setProgress(0.55)
+    import trimesh
+    splash.setProgress(0.8)
+    import OpenGL.GL
+    splash.setProgress(0.85)
+    import utils
+    splash.setProgress(0.9)
+
+
 def main():
     # MeshElement's shaders are GLSL 150 (GL 3.2) - without requesting that
     # explicitly, the context Qt creates is whatever the platform/driver
@@ -43,6 +66,14 @@ def main():
 
     app = QApplication(sys.argv)
 
+    splash = SplashScreen()
+    splash.show()
+    splash.setProgress(0.0)
+    loadLibraries(splash)
+    from utils import (
+        AppController, AppWindow, CanvasArea, ExportDialog, LayerCanvasArtist, MeshElement,
+    )
+
     appController = AppController()
     window = AppWindow(appController)
     window.setCanvasArea(CanvasArea(appController, theme=window.theme))
@@ -56,7 +87,9 @@ def main():
         ExportDialog(controller, theme=window.theme, parent=window).exec()
 
     window.setExportHandler(openExportDialog)
+    splash.setProgress(1.0)
     window.show()
+    splash.close()
     # app.arguments(), not sys.argv: Qt strips its own options from it.
     openProjectsFromArguments(appController, app.arguments()[1:], parent=window)
 

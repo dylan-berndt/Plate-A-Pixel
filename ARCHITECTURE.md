@@ -585,6 +585,11 @@ concern, not domain state).
   `setExportHandler` wires in whatever opens `ExportDialog`. `main.py` is
   what actually calls all four.
 
+  `main.py` shows `splash.py`'s `SplashScreen` first and imports `utils`
+  only after that, since loading numpy, scipy and trimesh is most of the
+  startup wait. `splash.py` lives outside `utils/` so it can appear
+  without triggering that import itself.
+
   Every path that can close a project - the tab strip's own close
   button (`_closeTab`), File > Close Tab (`MenuBar.
   closeActiveTabRequested`, which `_closeActiveTabFromMenu` just
