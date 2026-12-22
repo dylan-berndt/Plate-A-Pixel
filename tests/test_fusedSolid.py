@@ -8,7 +8,7 @@ from utils.data.fusedSolid import fusedMesh, nonManifoldEdges
 from utils.data.project import Project
 
 
-def _assertOneManifoldBody(vertices, faces):
+def _assertOneManifoldBody(vertices, faces, bodies=1):
     # Weld by position, as a slicer or Blender's Merge by Distance would:
     # sharing indices isn't enough if two edges sit in the same place.
     welded, index = np.unique(np.round(vertices, 6), axis=0, return_inverse=True)
@@ -19,7 +19,7 @@ def _assertOneManifoldBody(vertices, faces):
     assert nonManifoldEdges(faces) == 0
     solid = trimesh.Trimesh(welded, faces, process=False)
     assert solid.is_volume  # watertight, wound consistently, facing outward
-    assert solid.body_count == 1
+    assert bodies is None or solid.body_count == bodies
     # Each vertex has a single fan of faces: as many faces as distinct neighbors.
     neighbors = np.bincount(np.unique(edges, axis=0).ravel(), minlength=len(welded))
     assert (neighbors == np.bincount(faces.ravel(), minlength=len(welded))).all()
@@ -107,3 +107,46 @@ def test_a_zero_area_triangle_is_flipped_away_without_moving_the_surface():
     fusedSolid._flipFlatTriangles(points, faces, np.zeros(6, int))
     assert not fusedSolid._flat(points, faces).any()
     assert _assertOneManifoldBody(points, faces).volume == pytest.approx(8 / 6)
+
+
+@pytest.mark.parametrize("hollow", [False, True])
+@pytest.mark.parametrize("bulge", [0.0, 0.1, 0.3, 2.0])
+def test_models_with_empty_cells_are_manifold_too(hollow, bulge):
+    rng = np.random.default_rng(4)
+    for _ in range(12):
+        shape = tuple(rng.integers(2, 9, 2))
+        heights = rng.integers(0, 5, shape)
+        heights[0, 0] = 2
+        vertices, faces, _ = fusedMesh(rng.integers(0, 3, shape), heights, hollow, 0.1, bulge)
+        _assertOneManifoldBody(vertices, faces, bodies=None)
+
+
+def _exportWithoutBase(tmp_path, layers):
+    layers = np.array(layers)
+    canvas = Canvas(np.full((*layers.shape, 3), 200, dtype=np.uint8), scale=1)
+    canvas.layers[:] = layers
+    project = Project(canvas)
+    project.viewSettings.baseMargin = 1
+    path = project.exportSingleObj(str(tmp_path / "out"), includeBase=False)[0]
+    lines = open(path).read().splitlines()
+    vertices = np.array([line.split()[1:] for line in lines if line.startswith("v ")], dtype=float)
+    faces = np.array([line.split()[1:] for line in lines if line.startswith("f ")], dtype=int) - 1
+    assert "usemtl base" not in lines
+    return vertices, faces
+
+
+def test_leaving_the_base_out_keeps_only_the_picture(tmp_path):
+    _assertOneManifoldBody(*_exportWithoutBase(tmp_path, [[2, 2, -1], [-1, 3, -1]]))
+
+
+def test_without_the_base_parts_that_do_not_touch_are_separate_bodies(tmp_path):
+    _assertOneManifoldBody(*_exportWithoutBase(tmp_path, [[2, -1, 2]]), bodies=2)
+
+
+def test_a_model_that_is_all_base_has_nothing_to_export_without_it(tmp_path):
+    with pytest.raises(ValueError, match="nothing to export"):
+        _exportWithoutBase(tmp_path, [[-1, -1]])
+    canvas = Canvas(np.zeros((1, 2, 3), dtype=np.uint8), scale=1)
+    canvas.layers[:] = -1
+    with pytest.raises(ValueError, match="nothing to export"):
+        Project(canvas).exportObjs(str(tmp_path / "parts"), includeBase=False)

@@ -44,8 +44,9 @@ class ExportDialog(PopupWindow):
     and every check export needs: every color named, no two colors sharing
     a name (export writes one file per part into one folder, so they would
     collide). "Single Object" writes the whole model as one fused solid
-    instead (Project.exportSingleObj), where names don't matter. Modal:
-    main.py exec()s it.
+    instead (Project.exportSingleObj), where names don't matter. "Include
+    Base" leaves the base plate out of either kind of export, and out of the
+    preview, when unticked. Modal: main.py exec()s it.
 
     How many pieces each color prints as (see pieceSummary) can be shown
     under the checks too, but is off for now (SHOW_PIECES): printing one
@@ -97,6 +98,8 @@ class ExportDialog(PopupWindow):
         # Off: one file per color, printed separately and slotted together.
         self._singleObjectToggle = TickToggle("Single Object", onToggle=self._refreshValidation, theme=theme)
         form.addWidget(self._singleObjectToggle, 0, Qt.AlignLeft)
+        self._includeBaseToggle = TickToggle("Include Base", checked=True, onToggle=self._preview.setShowBase, theme=theme)
+        form.addWidget(self._includeBaseToggle, 0, Qt.AlignLeft)
 
         self._validationLabel = self._wrappedText("#a33")
         form.addWidget(self._validationLabel)
@@ -186,8 +189,8 @@ class ExportDialog(PopupWindow):
         outputDir = self._destinationPath()
         try:
             project = self._pc.project
-            single = self._singleObjectToggle.isChecked()
-            paths = project.exportSingleObj(outputDir) if single else project.exportObjs(outputDir)
+            export = project.exportSingleObj if self._singleObjectToggle.isChecked() else project.exportObjs
+            paths = export(outputDir, includeBase=self._includeBaseToggle.isChecked())
         except Exception as error:
             MessageWindow.ask(self, "Export Failed", str(error), theme=self._theme)
             return

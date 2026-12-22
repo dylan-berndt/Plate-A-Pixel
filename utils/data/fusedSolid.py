@@ -6,7 +6,8 @@ and slotted together, so there is a clearance gap around every tube. Simply
 unioning them leaves those gaps in, and pieces that never touch. Here the
 solid is built from the height map itself instead: every pixel fills its
 whole grid cell up to its height, with the same bulged caps on top. The base
-plate fills every empty cell, so the result is always one connected body.
+plate fills every empty cell, so with it the result is always one connected
+body; exported without it, parts that don't touch stay separate bodies.
 
 Everything is axis-aligned, so the solid is a grid of filled/empty boxes
 (each pixel cut into a few strips, each height layer one box tall). That
@@ -260,7 +261,7 @@ def _sound(corners, faces, lines):
 def fusedMesh(colors, heights, hollow, wallThickness, bulgeSize):
     """(vertices, faces, faceColors) of the whole model as one manifold
     solid. `colors`/`heights` are the grid with the base plate filled in
-    (see mesh.baseFilledGrid); vertices are in grid units like every other
+    (see mesh.baseFilledGrid), or 0 high wherever nothing is wanted; vertices are in grid units like every other
     mesh here, each one shared by all the faces that meet there."""
     owner, xs, ys, zs = _boxGrid(colors, heights, hollow, wallThickness, bulgeSize)
     _fillPinches(owner, xs, zs)

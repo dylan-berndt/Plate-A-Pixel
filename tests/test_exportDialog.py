@@ -58,3 +58,30 @@ def test_single_object_exports_one_obj_without_needing_color_names(tmp_path, mon
     assert dialog._exportButton.isEnabled()
     dialog._doExport()
     assert sorted(p.name for p in (tmp_path / "sprite").iterdir()) == ["materials.mtl", "sprite.obj"]
+
+
+def test_include_base_is_on_by_default_and_drops_base_obj_when_off(tmp_path, monkeypatch):
+    from PIL import Image
+    from utils.controllers.appController import AppController
+    from utils.exportDialog import ExportDialog, MessageWindow
+    from .fixtures import make_pixel_art
+    monkeypatch.setattr(MessageWindow, "ask", lambda *args, **kwargs: None)
+    path = tmp_path / "sprite.png"
+    Image.fromarray(make_pixel_art()).save(path)
+    controller = AppController().newProjectFromImage(str(path))
+    controller.project.viewSettings.baseMargin = 1
+    controller.project.canvas.layers[:] = 2
+    palette = controller.project.canvas.palette
+    for index in range(len(palette)):
+        palette.rename(index, f"Color {index}")
+    for include in (True, False):
+        dialog = ExportDialog(controller)
+        assert dialog._includeBaseToggle.isChecked()
+        dialog._parentDir = str(tmp_path)
+        dialog._folderNameEdit.setText(f"out {include}")
+        dialog._includeBaseToggle.setChecked(include)
+        assert dialog._preview._showBase == include
+        dialog._doExport()
+        written = [p.name for p in (tmp_path / f"out {include}").iterdir()]
+        assert ("base.obj" in written) == include
+        assert "materials.mtl" in written and len(written) >= 2

@@ -161,6 +161,7 @@ class MeshElement(QOpenGLWidget):
         self._colorBuffers = []
         self._program = None
         self._meshDirty = False
+        self._showBase = True
 
         self.yaw = np.radians(45)
         self.pitch = np.radians(30)
@@ -185,6 +186,12 @@ class MeshElement(QOpenGLWidget):
     def _onMeshChanged(self):
         self._meshDirty = True
         self.update()
+
+    def setShowBase(self, show):
+        """Whether the base plate is drawn - the export window hides it when
+        it's left out of the export."""
+        self._showBase = bool(show)
+        self._onMeshChanged()
 
     # -- GL lifecycle -----------------------------------------------------
 
@@ -258,7 +265,7 @@ class MeshElement(QOpenGLWidget):
 
         allPositions = []
         for colorIndex, components in enumerate(mesh.meshes):
-            if not components:
+            if not components or (colorIndex >= len(palette) and not self._showBase):
                 continue
             triangles = np.concatenate(components)
             if len(triangles) == 0:

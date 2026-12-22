@@ -100,20 +100,23 @@ class Project:
         projectName = name or os.path.splitext(os.path.basename(filePath))[0]
         return Project(canvas, name=projectName)
 
-    def exportObjs(self, outputDir):
+    def exportObjs(self, outputDir, includeBase=True):
         """Rebuilds the mesh if needed and writes one OBJ per component,
-        scaled by this project's cellWidth (X/Z) and cellHeight (Y)."""
+        scaled by this project's cellWidth (X/Z) and cellHeight (Y). The
+        base plate is only written with `includeBase`."""
         self.rebuildMesh()
         return exportMeshObjs(
-            self.mesh, outputDir, cellWidth=self.viewSettings.cellWidth, cellHeight=self.viewSettings.cellHeight
+            self.mesh, outputDir, cellWidth=self.viewSettings.cellWidth, cellHeight=self.viewSettings.cellHeight,
+            includeBase=includeBase,
         )
 
-    def exportSingleObj(self, outputDir):
+    def exportSingleObj(self, outputDir, includeBase=True):
         """Writes the whole model as one fused, manifold object, named
         after the folder: "{outputDir}/{folder name}.obj"."""
         self._syncMeshSettings()
         name = os.path.basename(os.path.normpath(outputDir))
-        return exportFusedObj(self.canvas, self.viewSettings, os.path.join(outputDir, f"{name}.obj"))
+        path = os.path.join(outputDir, f"{name}.obj")
+        return exportFusedObj(self.canvas, self.viewSettings, path, includeBase=includeBase)
 
     def save(self, filePath):
         """Writes this project to a single *.pap file: a zip bundle of the

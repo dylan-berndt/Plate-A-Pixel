@@ -145,6 +145,8 @@ when to redraw. It never calls into `utils/data/` directly.
     parts would meet only along an edge or at a corner; and takes the
     surface of that, so every edge has exactly two faces. Faces keep their
     colors as materials. It raises rather than write a non-manifold file.
+  - Both take `includeBase` (default on). Without the base plate, parts of
+    the picture that don't touch come out as separate bodies.
 - **`classifyColor`/`autoNamesForUnnamed`** (`colorNaming.py`) — the
   auto-naming behind `CanvasController.autoNameUnnamedColors`.
   `classifyColor(rgb)` is a rough, deliberately approximate HSV-space
@@ -670,4 +672,5 @@ concern, not domain state).
   `objExport.py` (`unnamedColorIndices`, `duplicateColorNames`,
   `mesh.warnings`) surfaced before the user can hit Export. "Single
   Object" exports one fused solid (`Project.exportSingleObj`) rather than a
-  file per color; the name checks don't apply to it.
+  file per color; the name checks don't apply to it. "Include Base"
+  leaves the base plate out of either, and out of the preview.

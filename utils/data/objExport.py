@@ -17,6 +17,7 @@ MM_PER_UNIT = 10.0
 
 MATERIALS_FILE = "materials.mtl"
 BASE_COLOR = (128, 128, 128)  # the base plate's material: a neutral gray
+NOTHING_WITHOUT_BASE = "There is nothing to export without the base."
 
 
 def writeObj(triangles, path, cellWidth=MM_PER_UNIT, cellHeight=MM_PER_UNIT, material=None,
@@ -100,7 +101,7 @@ def duplicateColorNames(palette):
     return sorted(name for name, count in counts.items() if count > 1)
 
 
-def exportMeshObjs(mesh, outputDir, cellWidth=MM_PER_UNIT, cellHeight=MM_PER_UNIT):
+def exportMeshObjs(mesh, outputDir, cellWidth=MM_PER_UNIT, cellHeight=MM_PER_UNIT, includeBase=True):
     """Write one OBJ file per color, flat into outputDir - the destination
     the user already named via the export window, so this doesn't invent a
     subfolder of its own - named after the color's own layer name:
@@ -109,8 +110,8 @@ def exportMeshObjs(mesh, outputDir, cellWidth=MM_PER_UNIT, cellHeight=MM_PER_UNI
     file, in place, so a slicer opens the whole color as one object (and
     can split it into parts again if wanted). The base plate (mesh.meshes'
     last entry - see Mesh._calculateMesh) is "base.obj", since it isn't a
-    palette entry and so has no name of its own. A color with no pieces
-    writes no file.
+    palette entry and so has no name of its own; without `includeBase` it
+    isn't written. A color with no pieces writes no file.
 
     Each OBJ uses its color's material from one shared materials.mtl
     beside them (see writeMtl), so the colors come through into Blender
@@ -121,16 +122,18 @@ def exportMeshObjs(mesh, outputDir, cellWidth=MM_PER_UNIT, cellHeight=MM_PER_UNI
     (see unnamedColorIndices/duplicateColorNames) - that's enforced by
     the save guard and the export window, not here, so this function
     stays a plain writer rather than a second copy of that validation."""
+    palette = mesh.canvas.palette
+    if not includeBase and not any(len(part) for parts in mesh.meshes[:len(palette)] for part in parts):
+        raise ValueError(NOTHING_WITHOUT_BASE)
     os.makedirs(outputDir, exist_ok=True)
 
     paths = []
     materials = []  # (material name, color) for every file written
-    palette = mesh.canvas.palette
     for colorIndex, components in enumerate(mesh.meshes):
         isBase = colorIndex >= len(palette)
         layerName = "base" if isBase else palette[colorIndex].name
         parts = [triangles for triangles in components if len(triangles)]
-        if not parts:
+        if not parts or (isBase and not includeBase):
             continue
         material = materialName(layerName, {name for name, _ in materials})
         materials.append((material, BASE_COLOR if isBase else palette[colorIndex].color))
@@ -144,7 +147,7 @@ def exportMeshObjs(mesh, outputDir, cellWidth=MM_PER_UNIT, cellHeight=MM_PER_UNI
     return paths
 
 
-def exportFusedObj(canvas, viewSettings, path):
+def exportFusedObj(canvas, viewSettings, path, includeBase=True):
     """Write the whole model to `path` as one object: a single manifold
     solid with every vertex shared (see fusedSolid.py), rather than
     exportMeshObjs's separate part per color. Each face still uses its
@@ -152,9 +155,18 @@ def exportFusedObj(canvas, viewSettings, path):
     file paths written.
 
     Colors only name materials here, not files, so an unnamed or repeated
-    name is fine."""
+    name is fine.
+
+    Without `includeBase` the base plate's cells are left empty. It's what
+    joins parts of the picture that don't touch each other, so those then
+    come out as separate bodies within the one object - each still
+    manifold."""
     palette = canvas.palette
     colors, heights = baseFilledGrid(canvas.map, canvas.layers, len(palette), viewSettings.baseMargin)
+    if not includeBase:
+        heights = np.where(colors == len(palette), 0, heights)
+        if not heights.any():
+            raise ValueError(NOTHING_WITHOUT_BASE)
     vertices, faces, faceColors = fusedMesh(
         colors, heights, viewSettings.hollow, viewSettings.wallThickness, viewSettings.bulgeSize,
     )
