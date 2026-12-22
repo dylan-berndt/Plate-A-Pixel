@@ -137,6 +137,14 @@ when to redraw. It never calls into `utils/data/` directly.
     `unnamedColorIndices`/`duplicateColorNames` below) - unlike
     `Project.save`, this doesn't auto-name anything itself, so that stays
     enforced by `ExportDialog` before it ever calls this.
+  - `Project.exportSingleObj(dir)` writes the whole model as one fused
+    object instead (`fusedSolid.py`). It doesn't union the per-color parts:
+    those have clearance gaps around their tubes, so they'd stay separate
+    bodies. It fills every pixel's whole cell from the height map, keeping
+    the bulged caps, as a grid of axis-aligned boxes; fills any place two
+    parts would meet only along an edge or at a corner; and takes the
+    surface of that, so every edge has exactly two faces. Faces keep their
+    colors as materials. It raises rather than write a non-manifold file.
 - **`classifyColor`/`autoNamesForUnnamed`** (`colorNaming.py`) — the
   auto-naming behind `CanvasController.autoNameUnnamedColors`.
   `classifyColor(rgb)` is a rough, deliberately approximate HSV-space
@@ -660,4 +668,6 @@ concern, not domain state).
   `CanvasController.setCellWidth`/`setCellHeight` calls Mesh Settings
   uses), and the save-guard/warnings checks from
   `objExport.py` (`unnamedColorIndices`, `duplicateColorNames`,
-  `mesh.warnings`) surfaced before the user can hit Export.
+  `mesh.warnings`) surfaced before the user can hit Export. "Single
+  Object" exports one fused solid (`Project.exportSingleObj`) rather than a
+  file per color; the name checks don't apply to it.

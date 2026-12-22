@@ -11,7 +11,7 @@ from .canvas import Canvas
 from .palette import Palette
 from .mesh import Mesh
 from .pixelComponents import TUBE_MARGIN, WALL_THICKNESS, BULGE_SIZE
-from .objExport import exportMeshObjs, MM_PER_UNIT
+from .objExport import exportMeshObjs, exportFusedObj, MM_PER_UNIT
 
 # Bumped whenever project.json's shape changes in a way Project.load needs
 # to branch on. Project.load rejects a file from a newer version outright
@@ -107,6 +107,13 @@ class Project:
         return exportMeshObjs(
             self.mesh, outputDir, cellWidth=self.viewSettings.cellWidth, cellHeight=self.viewSettings.cellHeight
         )
+
+    def exportSingleObj(self, outputDir):
+        """Writes the whole model as one fused, manifold object, named
+        after the folder: "{outputDir}/{folder name}.obj"."""
+        self._syncMeshSettings()
+        name = os.path.basename(os.path.normpath(outputDir))
+        return exportFusedObj(self.canvas, self.viewSettings, os.path.join(outputDir, f"{name}.obj"))
 
     def save(self, filePath):
         """Writes this project to a single *.pap file: a zip bundle of the

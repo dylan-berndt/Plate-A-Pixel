@@ -39,3 +39,22 @@ def test_the_export_dialog_hides_the_piece_list_for_now(tmp_path):
     assert not hasattr(dialog, "_piecesLabel")
     from utils.ui.elements import SectionLabel
     assert "Pieces" not in [label.text() for label in dialog.findChildren(SectionLabel)]
+
+def test_single_object_exports_one_obj_without_needing_color_names(tmp_path, monkeypatch):
+    from PIL import Image
+    from utils.controllers.appController import AppController
+    from utils.exportDialog import ExportDialog, MessageWindow
+    from .fixtures import make_pixel_art
+    monkeypatch.setattr(MessageWindow, "ask", lambda *args, **kwargs: None)
+    path = tmp_path / "sprite.png"
+    Image.fromarray(make_pixel_art()).save(path)
+    controller = AppController().newProjectFromImage(str(path))
+    controller.project.canvas.palette.rename(0, "")
+    dialog = ExportDialog(controller)
+    dialog._parentDir = str(tmp_path)
+    dialog._refreshValidation()
+    assert not dialog._exportButton.isEnabled()  # one file per color: they need names
+    dialog._singleObjectToggle.setChecked(True)
+    assert dialog._exportButton.isEnabled()
+    dialog._doExport()
+    assert sorted(p.name for p in (tmp_path / "sprite").iterdir()) == ["materials.mtl", "sprite.obj"]

@@ -1,0 +1,109 @@
+import numpy as np
+import pytest
+import trimesh
+
+from utils.data import fusedSolid
+from utils.data.canvas import Canvas
+from utils.data.fusedSolid import fusedMesh, nonManifoldEdges
+from utils.data.project import Project
+
+
+def _assertOneManifoldBody(vertices, faces):
+    # Weld by position, as a slicer or Blender's Merge by Distance would:
+    # sharing indices isn't enough if two edges sit in the same place.
+    welded, index = np.unique(np.round(vertices, 6), axis=0, return_inverse=True)
+    assert len(welded) == len(vertices)
+    faces = index.reshape(-1)[faces]
+    edges = np.sort(faces[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), axis=1)
+    assert set(np.unique(edges, axis=0, return_counts=True)[1].tolist()) == {2}
+    assert nonManifoldEdges(faces) == 0
+    solid = trimesh.Trimesh(welded, faces, process=False)
+    assert solid.is_volume  # watertight, wound consistently, facing outward
+    assert solid.body_count == 1
+    # Each vertex has a single fan of faces: as many faces as distinct neighbors.
+    neighbors = np.bincount(np.unique(edges, axis=0).ravel(), minlength=len(welded))
+    assert (neighbors == np.bincount(faces.ravel(), minlength=len(welded))).all()
+    fans = solid.face_adjacency_edges
+    for vertex in np.unique(fans)[:: max(1, len(welded) // 200)]:
+        around = np.nonzero((faces == vertex).any(axis=1))[0]
+        links = solid.face_adjacency[(fans == vertex).any(axis=1)]
+        assert len(trimesh.graph.connected_components(links, nodes=around)) == 1
+    return solid
+
+
+@pytest.mark.parametrize("hollow", [False, True])
+@pytest.mark.parametrize("bulge", [0.0, 0.1, 0.3, 2.0])
+def test_noisy_models_always_fuse_into_one_manifold_body(hollow, bulge):
+    rng = np.random.default_rng(1)
+    for _ in range(12):
+        shape = tuple(rng.integers(1, 9, 2))
+        colors, heights = rng.integers(0, 3, shape), rng.integers(1, 6, shape)
+        vertices, faces, _ = fusedMesh(colors, heights, hollow, 0.1, bulge)
+        _assertOneManifoldBody(vertices, faces)
+
+
+def test_diagonal_pillars_are_joined_rather_than_touching_along_an_edge():
+    heights = np.array([[4, 1], [1, 4]])
+    vertices, faces, _ = fusedMesh(np.zeros((2, 2), int), heights, False, 0.1, 0.0)
+    solid = _assertOneManifoldBody(vertices, faces)
+    assert 10 < solid.volume < 10.05  # the pillars, plus only a sliver joining them
+
+
+def test_without_bulges_the_volume_is_exactly_the_height_map():
+    heights = np.array([[1, 2, 3], [2, 2, 3]])
+    vertices, faces, _ = fusedMesh(np.arange(6).reshape(2, 3), heights, False, 0.1, 0.0)
+    assert _assertOneManifoldBody(vertices, faces).volume == pytest.approx(heights.sum())
+
+
+def test_simplifying_keeps_every_colors_area(monkeypatch):
+    rng = np.random.default_rng(2)
+    args = (rng.integers(0, 3, (7, 7)), rng.integers(1, 5, (7, 7)), False, 0.1, 0.1)
+
+    def areas(result):
+        vertices, faces, colors = result
+        a, b, c = (vertices[faces[:, k]] for k in range(3))
+        return np.bincount(colors, np.linalg.norm(np.cross(b - a, c - a), axis=1) / 2)
+
+    simple = fusedMesh(*args)
+    monkeypatch.setattr(fusedSolid, "_simplified", lambda *a: None)
+    exact = fusedMesh(*args)
+    _assertOneManifoldBody(*exact[:2])
+    assert len(simple[1]) < len(exact[1]) / 2
+    assert areas(simple) == pytest.approx(areas(exact))
+
+
+def test_non_manifold_edges_are_counted():
+    tetrahedron = np.array([(0, 2, 1), (0, 1, 3), (1, 2, 3), (0, 3, 2)])
+    assert nonManifoldEdges(tetrahedron) == 0
+    assert nonManifoldEdges(tetrahedron[:-1]) == 3
+
+
+def test_the_written_file_is_one_manifold_object_with_every_color(tmp_path):
+    rng = np.random.default_rng(3)
+    img = np.array([(200, 30, 30), (30, 30, 200)], dtype=np.uint8)[rng.integers(0, 2, (8, 8))]
+    canvas = Canvas(img, scale=1)
+    canvas.layers[:] = rng.integers(-1, 5, (8, 8))
+    project = Project(canvas)
+    project.viewSettings.baseMargin = 1
+    project.viewSettings.cellWidth = 0.7
+    paths = project.exportSingleObj(str(tmp_path / "My Model"))
+
+    assert sorted(p.name for p in (tmp_path / "My Model").iterdir()) == ["My Model.obj", "materials.mtl"]
+    lines = open(paths[0]).read().splitlines()
+    vertices = np.array([line.split()[1:] for line in lines if line.startswith("v ")], dtype=float)
+    faces = np.array([line.split()[1:] for line in lines if line.startswith("f ")], dtype=int) - 1
+    _assertOneManifoldBody(vertices, faces)
+    assert sum(line.startswith("o ") for line in lines) == 1
+    used = [line for line in lines if line.startswith("usemtl ")]
+    assert len(used) == len(set(used)) == 3  # both colors and the base
+
+
+def test_a_zero_area_triangle_is_flipped_away_without_moving_the_surface():
+    # A tetrahedron with corner 4 halfway along edge 0-1, joined to it by a
+    # flat triangle (0, 1, 4) on one side.
+    points = np.array([(0, 0, 0), (2, 0, 0), (0, 2, 0), (0, 0, 2), (1, 0, 0)], dtype=float)
+    faces = np.array([(0, 2, 1), (1, 2, 3), (0, 3, 2), (0, 4, 3), (4, 1, 3), (0, 1, 4)])
+    assert nonManifoldEdges(faces) == 0
+    fusedSolid._flipFlatTriangles(points, faces, np.zeros(6, int))
+    assert not fusedSolid._flat(points, faces).any()
+    assert _assertOneManifoldBody(points, faces).volume == pytest.approx(8 / 6)

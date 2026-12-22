@@ -6,7 +6,8 @@ from PySide6.QtCore import Qt
 from .ui.base import Theme
 from .ui.sprites import STANDARD_SCALE
 from .ui.elements import (
-    PopupWindow, MessageWindow, BubbleButton, BubbleLineEdit, Debouncer, SectionLabel, Text, labelled, row,
+    PopupWindow, MessageWindow, BubbleButton, BubbleLineEdit, Debouncer, SectionLabel, Text, TickToggle,
+    labelled, row,
 )
 from .ui.meshSettingsWindow import cellSizeFields
 from .data import *
@@ -42,7 +43,9 @@ class ExportDialog(PopupWindow):
     CanvasController setters Mesh Settings uses, debounced the same way),
     and every check export needs: every color named, no two colors sharing
     a name (export writes one file per part into one folder, so they would
-    collide). Modal: main.py exec()s it.
+    collide). "Single Object" writes the whole model as one fused solid
+    instead (Project.exportSingleObj), where names don't matter. Modal:
+    main.py exec()s it.
 
     How many pieces each color prints as (see pieceSummary) can be shown
     under the checks too, but is off for now (SHOW_PIECES): printing one
@@ -90,6 +93,10 @@ class ExportDialog(PopupWindow):
             theme,
         )
         form.addWidget(sizeRow, 0, Qt.AlignLeft)
+
+        # Off: one file per color, printed separately and slotted together.
+        self._singleObjectToggle = TickToggle("Single Object", onToggle=self._refreshValidation, theme=theme)
+        form.addWidget(self._singleObjectToggle, 0, Qt.AlignLeft)
 
         self._validationLabel = self._wrappedText("#a33")
         form.addWidget(self._validationLabel)
@@ -147,10 +154,12 @@ class ExportDialog(PopupWindow):
 
     # -- validation -------------------------------------------------------
 
-    def _refreshValidation(self):
+    def _refreshValidation(self, *_):
         palette = self._pc.project.canvas.palette
-        unnamed = unnamedColorIndices(palette)
-        duplicates = duplicateColorNames(palette)
+        # Color names only have to work as file names when each color gets a file.
+        single = self._singleObjectToggle.isChecked()
+        unnamed = [] if single else unnamedColorIndices(palette)
+        duplicates = [] if single else duplicateColorNames(palette)
 
         problems = []
         if unnamed:
@@ -176,7 +185,9 @@ class ExportDialog(PopupWindow):
         self._debouncer.flush()
         outputDir = self._destinationPath()
         try:
-            paths = self._pc.project.exportObjs(outputDir)
+            project = self._pc.project
+            single = self._singleObjectToggle.isChecked()
+            paths = project.exportSingleObj(outputDir) if single else project.exportObjs(outputDir)
         except Exception as error:
             MessageWindow.ask(self, "Export Failed", str(error), theme=self._theme)
             return

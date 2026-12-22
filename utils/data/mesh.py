@@ -6,25 +6,16 @@ from .pixelComponents import componentTriangles, componentTrianglesFast, TUBE_MA
 BASE_HEIGHT = 1
 
 
-def computeMeshData(map_, layers, paletteLen, hollow, fastPreview, baseMargin, tubeMargin, wallThickness, bulgeSize):
-    """The actual grouping + triangulation work, as a plain function over
-    arrays and numbers rather than a Canvas/Mesh - Mesh._calculateMesh
-    calls this in-process, and ProjectController's live-preview worker
-    submits it to a separate process instead (see its own module), since
-    a module-level function is what a process pool needs to pickle as a
-    call target. Returns (meshes, pieces), matching Mesh.meshes/
-    .pieces."""
-    canvasRows, canvasCols = map_.shape
-    margin = baseMargin
-    rows, cols = canvasRows + 2 * margin, canvasCols + 2 * margin
-
-    # The base color: one past every real palette color, so it never
-    # collides with an actual color index.
-    baseColor = paletteLen
-    gridMap = np.full((rows, cols), baseColor, dtype=map_.dtype)
-    gridLayers = np.full((rows, cols), -1, dtype=layers.dtype)
-    gridMap[margin:margin + canvasRows, margin:margin + canvasCols] = map_
-    gridLayers[margin:margin + canvasRows, margin:margin + canvasCols] = layers
+def baseFilledGrid(map_, layers, paletteLen, margin):
+    """(colors, heights) of the canvas with the base plate filled in: a
+    border of `margin` cells, and every empty cell, as base material - the
+    color one past every real palette color, so it never collides with an
+    actual color index."""
+    rows, cols = map_.shape
+    gridMap = np.full((rows + 2 * margin, cols + 2 * margin), paletteLen, dtype=map_.dtype)
+    gridLayers = np.full(gridMap.shape, -1, dtype=layers.dtype)
+    gridMap[margin:margin + rows, margin:margin + cols] = map_
+    gridLayers[margin:margin + rows, margin:margin + cols] = layers
 
     # Every cell still empty at this point - a hole inside the canvas, or
     # anywhere in the margin border - becomes base material: literally
@@ -34,9 +25,20 @@ def computeMeshData(map_, layers, paletteLen, hollow, fastPreview, baseMargin, t
     # fuse with each other exactly like any same-color same-height
     # neighbors always do.
     emptyMask = gridLayers < 1
-    gridMap[emptyMask] = baseColor
+    gridMap[emptyMask] = paletteLen
     gridLayers[emptyMask] = BASE_HEIGHT
+    return gridMap, gridLayers
 
+
+def computeMeshData(map_, layers, paletteLen, hollow, fastPreview, baseMargin, tubeMargin, wallThickness, bulgeSize):
+    """The actual grouping + triangulation work, as a plain function over
+    arrays and numbers rather than a Canvas/Mesh - Mesh._calculateMesh
+    calls this in-process, and ProjectController's live-preview worker
+    submits it to a separate process instead (see its own module), since
+    a module-level function is what a process pool needs to pickle as a
+    call target. Returns (meshes, pieces), matching Mesh.meshes/
+    .pieces."""
+    gridMap, gridLayers = baseFilledGrid(map_, layers, paletteLen, baseMargin)
     plans = planGrid(gridMap, gridLayers)
 
     parent = {pos: pos for pos in plans}
