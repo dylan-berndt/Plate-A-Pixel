@@ -46,7 +46,7 @@ class MeshSettingsWindow(PopupWindow):
     GEOMETRY_STEP = 0.01
 
     DEBOUNCE_MS = 200
-    OPEN_WIDTH = 140 * STANDARD_SCALE  # the content alone needs less
+    OPEN_WIDTH = 200 * STANDARD_SCALE  # the content alone needs less
     FIELD_WIDTH = 26 * STANDARD_SCALE  # every field, so they line up
 
     def __init__(self, theme: Theme = None, parent=None):

@@ -577,9 +577,9 @@ class BubbleLineEdit(QLineEdit):
         theme = theme or Theme()
         self.setFrame(False)
         t = BUBBLE_BORDER
-        # 1px more padding below than above puts the text on the art-pixel
-        # grid, centred in the bubble's face as drawn.
-        self.setStyleSheet("QLineEdit { background: transparent; border: none; padding: 2px 3px 3px 3px; }")
+        # 2px at the sides, and 1px more below than above, puts the text on
+        # the art-pixel grid, centred in the bubble's face as drawn.
+        self.setStyleSheet("QLineEdit { background: transparent; border: none; padding: 2px 2px 3px 2px; }")
         self.setTextMargins(t + 2, t, t + 2, t)
 
     def paintEvent(self, event):
@@ -628,12 +628,21 @@ class NumberField(BubbleLineEdit):
         self._maximum = maximum
         self._decimals = decimals
         self._value = minimum
-        self.setAlignment(Qt.AlignCenter)
         self.setFixedSize(width, BubbleButton.HEIGHT)
+        self.textChanged.connect(self._centreText)
         validator = QDoubleValidator(minimum, maximum, decimals, self)
         validator.setNotation(QDoubleValidator.StandardNotation)
         self.setValidator(validator)
         self.editingFinished.connect(self._commitText)
+
+    def _centreText(self, text):
+        """Centres the number with the left margin, a whole number of art
+        pixels, where Qt's own centring can be half of one off. The right
+        margin is as small as it goes, so the number fits if it can."""
+        space = (self.width() - self.fontMetrics().horizontalAdvance(text)) // 2
+        start = max(space // STANDARD_SCALE * STANDARD_SCALE, 2 * BUBBLE_BORDER)
+        # The text starts this far past the margin: the padding, and Qt's own 2px.
+        self.setTextMargins(start - 4, BUBBLE_BORDER, STANDARD_SCALE, BUBBLE_BORDER)
 
     def value(self):
         return self._value
