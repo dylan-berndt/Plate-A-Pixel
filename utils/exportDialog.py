@@ -101,7 +101,7 @@ class ExportDialog(PopupWindow):
         form.addWidget(self._destPreview)
         form.addWidget(BubbleButton("Choose Location...", onClick=self._chooseParentDir, theme=theme), 0, Qt.AlignLeft)
 
-        form.addWidget(SectionLabel("Dimensions (mm)", theme=theme))
+        form.addWidget(SectionLabel("Cell Size (mm)", theme=theme))
         sizeRow, self._widthField, self._heightField = cellSizeFields(
             lambda value: self._debouncer.call("cellWidth", lambda: self._pc.canvasController.setCellWidth(value)),
             lambda value: self._debouncer.call("cellHeight", lambda: self._pc.canvasController.setCellHeight(value)),
@@ -111,6 +111,8 @@ class ExportDialog(PopupWindow):
 
         self._includeBaseToggle = TickToggle("Include Base", checked=True, onToggle=self._refreshPreview, theme=theme)
         form.addWidget(self._includeBaseToggle, 0, Qt.AlignLeft)
+        self._totalSize = self._wrappedText(theme.ink)
+        form.addWidget(self._totalSize)
 
         self._validationLabel = self._wrappedText("#a33")
         form.addWidget(self._validationLabel)
@@ -125,6 +127,7 @@ class ExportDialog(PopupWindow):
         form.addWidget(row(None, BubbleButton("Cancel", onClick=self.reject, theme=theme), self._exportButton))
 
         projectController.viewSettingsChanged.connect(self._refreshCellSizes)
+        projectController.meshReady.connect(self._refreshTotalSize)
         if self.SHOW_PIECES:
             projectController.meshReady.connect(self._refreshPieces)
         projectController.paletteChanged.connect(self._refreshValidation)
@@ -164,6 +167,7 @@ class ExportDialog(PopupWindow):
             self._withoutBaseFuture = self._pc.submitFusedWithoutBase()
             self._previewStatus.show()
             self._previewTimer.start()
+        self._refreshTotalSize()
 
     def _dropPendingPreview(self):
         self._previewTimer.stop()
@@ -183,6 +187,7 @@ class ExportDialog(PopupWindow):
             traceback.print_exc(file=sys.stderr)  # the export itself will say what's wrong
             return
         self._preview.setMeshes(*self._withoutBase)
+        self._refreshTotalSize()
 
     # -- destination ------------------------------------------------------
 
@@ -202,6 +207,19 @@ class ExportDialog(PopupWindow):
         for field, value in ((self._widthField, settings.cellWidth), (self._heightField, settings.cellHeight)):
             if not field.hasFocus():
                 field.setValue(value)
+        self._refreshTotalSize()
+
+    def _refreshTotalSize(self, *_):
+        """How big the print comes out, measured off the preview: width and
+        depth, then height."""
+        size = self._preview.shownSize()
+        settings = self._pc.project.viewSettings
+        if size is None:
+            self._totalSize.setText("Total Size: -")
+            return
+        width, height, depth = (cells * mm / 10 for cells, mm in zip(
+            size, (settings.cellWidth, settings.cellHeight, settings.cellWidth)))
+        self._totalSize.setText(f"Total Size: {width:.2f} x {depth:.2f} x {height:.2f} cm")
 
     # -- validation -------------------------------------------------------
 

@@ -272,6 +272,26 @@ class MeshElement(QOpenGLWidget):
         ], dtype=np.float32)
         return _lookAt(eye, self.target, up=(0, 1, 0))
 
+    def _shownMeshes(self):
+        """(meshes, grooves) as drawn: the ones set, or the project's own."""
+        if self._meshes is not None or self._projectController is None:
+            return self._meshes or [], self._grooves
+        mesh = self._projectController.project.mesh
+        return mesh.meshes, mesh.grooves
+
+    def shownSize(self):
+        """(x, y, z) size of what's shown, base plate only if it is, in
+        cells across and layers up - or None with nothing to show."""
+        if self._projectController is None:
+            return None
+        colors = len(self._projectController.project.canvas.palette) + self._showBase
+        parts = [part for parts in self._shownMeshes()[0][:colors] for part in parts if len(part)]
+        if not parts:
+            return None
+        low = np.min([part.min(axis=0) for part in parts], axis=0)
+        high = np.max([part.max(axis=0) for part in parts], axis=0)
+        return tuple((high - low).tolist())
+
     def _rebuildBuffers(self):
         for buffer in self._colorBuffers:
             buffer.destroy()
@@ -279,10 +299,7 @@ class MeshElement(QOpenGLWidget):
 
         if self._projectController is None:
             return
-        meshes, grooves = self._meshes, self._grooves
-        if meshes is None:
-            mesh = self._projectController.project.mesh
-            meshes, grooves = mesh.meshes, mesh.grooves
+        meshes, grooves = self._shownMeshes()
         palette = self._projectController.project.canvas.palette
 
         allPositions = []

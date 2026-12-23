@@ -138,3 +138,45 @@ def test_the_preview_is_the_projects_own_mesh_until_the_base_is_left_out(tmp_pat
     assert preview._meshes is None and preview._showBase
     dialog._includeBaseToggle.setChecked(False)
     assert preview._meshes is not None  # kept: no second wait
+
+
+def test_the_total_size_is_what_gets_exported(tmp_path):
+    import re
+    import numpy as np
+    import pytest
+    from utils.data.objExport import fusedPreviewMeshes
+    from PIL import Image
+    from utils.controllers.appController import AppController
+    from utils.exportDialog import ExportDialog
+    from .fixtures import make_pixel_art
+    path = tmp_path / "sprite.png"
+    Image.fromarray(make_pixel_art()).save(path)
+    controller = AppController().newProjectFromImage(str(path))
+    project = controller.project
+    project.canvas.layers[:] = -1
+    project.canvas.layers[1:4, 2:4] = 3
+    settings = project.viewSettings
+    settings.cellWidth, settings.cellHeight, settings.baseMargin = 7, 3, 2
+
+    def exportedSize(paths):
+        points = np.array([line.split()[1:] for path in paths if path.endswith(".obj")
+                           for line in open(path) if line.startswith("v ")], float)
+        width, height, depth = np.ptp(points, axis=0) / 10
+        return width, depth, height
+
+    for single in (False, True):
+        settings.singleObject = single
+        project.rebuildMesh()
+        if single:
+            project.mesh.meshes, project.mesh.grooves = fusedPreviewMeshes(
+                project.canvas.map, project.canvas.layers, len(project.canvas.palette), settings)
+        for includeBase in (True, False):
+            dialog = ExportDialog(controller)
+            dialog._includeBaseToggle.setChecked(includeBase)
+            _waitForPreview(dialog)
+            shown = [float(n) for n in re.findall(r"[\d.]+", dialog._totalSize.text())]
+            export = project.exportSingleObj if single else project.exportObjs
+            exported = exportedSize(export(str(tmp_path / "out"), includeBase=includeBase))
+            assert shown == pytest.approx(exported, abs=0.0051)
+    dialog._pc.canvasController.setCellHeight(6)
+    assert float(re.findall(r"[\d.]+", dialog._totalSize.text())[2]) == 1.8  # follows the fields
