@@ -268,7 +268,9 @@ def _simplified(corners, faces, faceColors, lines):
     ))
     if solid.status() != manifold3d.Error.NoError:
         return None
-    mesh = solid.simplify().to_mesh64()
+    # 0 is the default (no tolerance beyond the solid's own), but older
+    # versions of manifold3d have no default and need it spelled out.
+    mesh = solid.simplify(0.0).to_mesh64()
     runLengths = np.diff(np.asarray(mesh.run_index).astype(np.int64)) // 3
     colors = np.repeat(used[np.asarray(mesh.run_original_id).astype(np.int64) - firstId], runLengths)
     # Back onto the grid lines, so nothing depends on rounding.
