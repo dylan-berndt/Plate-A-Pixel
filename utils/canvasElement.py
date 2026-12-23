@@ -29,6 +29,10 @@ class CanvasArtist(QWidget):
     directly would keep showing a color's *original* RGB after a recolor
     (a recolor only updates the Palette entry)."""
 
+    CHECKER_SIZE = 16  # image pixels across one square of the checkerboard
+    EMPTY_CHECKER_SIZE = 11  # screen pixels, while no project is open
+    BORDER_WIDTH = STANDARD_SCALE  # screen pixels: one art pixel
+
     # Explicit dash pattern (in pen-width units: 3 on, 2 off), not the
     # predefined Qt.DashLine - its exact period isn't part of the public
     # API, and _advanceMarch needs to know the true period to wrap the
@@ -85,7 +89,7 @@ class CanvasArtist(QWidget):
 
         # Zoom is expressed as "how much of the viewport's shorter side the
         # image's longer side fills" - 1.0 means the whole image is exactly
-        # visible; position is a screen-pixel pan offset on top of that.
+        # visible, border included; position is a screen-pixel pan offset on top of that.
         self.zoom = 1.0
         self.position = Vector2(0, 0)
 
@@ -218,7 +222,7 @@ class CanvasArtist(QWidget):
         longSide = max(rows, cols)
         if longSide == 0:
             return 0
-        viewport = min(self.width(), self.height())
+        viewport = max(1, min(self.width(), self.height()) - 2 * self.BORDER_WIDTH)
         return (self.zoom * viewport) / longSide
 
     def _imageOrigin(self):
@@ -281,6 +285,7 @@ class CanvasArtist(QWidget):
             cell = self._cellSize()
             origin = self._imageOrigin()
             if cell > 0:
+                self._paintBorder(painter, canvas, cell, origin)
                 self._paintImage(painter, canvas, cell, origin)
                 self._paintSelectionOverlay(painter, canvas, cell, origin)
                 self._paintBrushPreview(painter, canvas, cell, origin)
@@ -309,20 +314,41 @@ class CanvasArtist(QWidget):
         painter.drawText(box, Qt.AlignCenter, text)
 
     def _paintChecker(self, painter: QPainter):
-        theme = self._theme
-        size = 11
-        painter.fillRect(self.rect(), QColor(theme.paper))
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(theme.clay200))
-        row = 0
-        y = 0
-        while y < self.height():
-            x = size if row % 2 else 0
-            while x < self.width():
-                painter.drawRect(x, y, size, size)
-                x += size * 2
-            y += size
-            row += 1
+        """The checkerboard behind everything: CHECKER_SIZE image pixels to
+        a square, counted from the image's top left corner, so it pans and
+        zooms with the image. Covers the whole pane, not just the image."""
+        cell = self._cellSize()
+        # With no project there is no image to follow: plain screen pixels.
+        size = cell * self.CHECKER_SIZE if cell > 0 else self.EMPTY_CHECKER_SIZE
+        origin = self._imageOrigin()
+        left, top = math.floor(-origin.x() / size), math.floor(-origin.y() / size)
+        cols = math.ceil((self.width() - origin.x()) / size) - left
+        rows = math.ceil((self.height() - origin.y()) / size) - top
+        if cols <= 0 or rows <= 0:
+            return
+
+        # One pixel per square, scaled up exactly as the image itself is.
+        paper, clay = (QColor(color).getRgb() for color in (self._theme.paper, self._theme.clay200))
+        odd = (np.add.outer(np.arange(top, top + rows), np.arange(left, left + cols)) % 2).astype(bool)
+        squares = np.ascontiguousarray(np.where(odd[..., None], paper, clay).astype(np.uint8))
+        image = QImage(squares.data, cols, rows, squares.strides[0], QImage.Format_RGBA8888)
+        painter.drawImage(
+            QRectF(origin.x() + left * size, origin.y() + top * size, cols * size, rows * size), image,
+        )
+
+    def _paintBorder(self, painter: QPainter, canvas, cell, origin):
+        """A line around the image, BORDER_WIDTH screen pixels at any zoom,
+        entirely outside it. Drawn before the image, which covers the
+        middle it leaves out."""
+        rows, cols = canvas.map.shape
+        # Where the image's own edges land once rounded to screen pixels.
+        left, top = round(origin.x()), round(origin.y())
+        right, bottom = round(origin.x() + cell * cols), round(origin.y() + cell * rows)
+        w, ink = self.BORDER_WIDTH, QColor(self._theme.ink)
+        painter.fillRect(left - w, top - w, right - left + 2 * w, w, ink)
+        painter.fillRect(left - w, bottom, right - left + 2 * w, w, ink)
+        painter.fillRect(left - w, top, w, bottom - top, ink)
+        painter.fillRect(right, top, w, bottom - top, ink)
 
     def _paintImage(self, painter: QPainter, canvas, cell, origin):
         rows, cols = canvas.map.shape

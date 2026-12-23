@@ -462,7 +462,7 @@ def test_advance_march_wrapping_renders_the_same_brush_preview_as_the_unwrapped_
     # above - that alone doesn't rule out, say, a sign error).
     artist = CanvasArtist()
     artist.bindProject(controller)
-    artist.resize(240, 240)
+    artist.resize(244, 244)  # 240 for the image, plus its border
     canvas = controller.project.canvas
     artist.setBrushPreview(3, 3, 3)
     cell, origin = artist._cellSize(), artist._imageOrigin()
@@ -673,12 +673,12 @@ def _labelInkBox(cell):
     canvas.layers[:] = 1
     canvas.layers[0, 0] = 7  # darkest of a 1..7 range: a light number on a dark pixel
     artist = LayerCanvasArtist()
-    artist.resize(600, 600)
+    artist.resize(604, 604)  # 600 for the image, plus its border
     artist.bindProject(ProjectController(Project(canvas, viewSettings=ViewSettings(hollow=False, baseMargin=0))))
     artist.setShowLabels(True)
     artist.zoom = cell * 6 / 600
     image = artist.grab().toImage()
-    origin = (600 - cell * 6) // 2
+    origin = (604 - cell * 6) // 2
     background = image.pixelColor(origin, origin)
     inked = [(x, y) for y in range(cell) for x in range(cell)
              if image.pixelColor(origin + x, origin + y) != background]
@@ -702,6 +702,7 @@ def test_layer_numbers_are_hidden_below_one_screen_pixel_per_font_pixel():
     assert _labelInkBox(LayerCanvasArtist.LABEL_GRID) is not None
     assert _labelInkBox(LayerCanvasArtist.LABEL_GRID - 2) is None
 
+
 def test_layer_numbers_are_cached_until_the_layers_change():
     from PySide6.QtGui import QImage
     from utils.canvasElement import LayerCanvasArtist
@@ -712,11 +713,11 @@ def test_layer_numbers_are_cached_until_the_layers_change():
     canvas.layers[:] = 1
     canvas.layers[0, 0] = 7
     artist = LayerCanvasArtist()
-    artist.resize(600, 600)
+    artist.resize(604, 604)  # 600 for the image, plus its border
     artist.bindProject(ProjectController(Project(canvas, viewSettings=ViewSettings(hollow=False, baseMargin=0))))
     artist.setShowLabels(True)
     artist.zoom = 20 * 6 / 600
-    target = QImage(600, 600, QImage.Format_ARGB32_Premultiplied)
+    target = QImage(604, 604, QImage.Format_ARGB32_Premultiplied)
 
     artist.render(target)
     first = artist._overlay
@@ -728,3 +729,62 @@ def test_layer_numbers_are_cached_until_the_layers_change():
     artist.render(target)
     assert artist._overlay is not first
     assert target != before
+
+# -- checkerboard and border ---------------------------------------------------------
+
+def _paintedCanvas(shape=(48, 64), size=(400, 300), nothing=True, zoom=1.0, position=(0, 0)):
+    """An artist showing a `shape` image, and its rendering as RGB."""
+    from utils.controllers.projectController import ProjectController
+    from utils.data.canvas import Canvas, NOTHING
+    from utils.data.project import Project
+    from utils.data.vector import Vector2
+    canvas = Canvas(np.full((*shape, 3), (200, 30, 30), dtype=np.uint8), scale=1)
+    controller = ProjectController(Project(canvas))
+    if nothing:
+        controller.project.canvas.map[:] = NOTHING  # the checkerboard shows through
+    artist = CanvasArtist()
+    artist.resize(*size)
+    artist.bindProject(controller)
+    artist.zoom, artist.position = zoom, Vector2(*position)
+    image = QImage(*size, QImage.Format_RGB888)
+    artist.render(image)
+    pixels = np.frombuffer(image.constBits(), np.uint8).reshape(size[1], image.bytesPerLine())[:, :size[0] * 3]
+    return artist, pixels.reshape(size[1], size[0], 3).astype(int)
+
+
+def _rgb(color):
+    return list(QColor(color).getRgb()[:3])
+
+
+@pytest.mark.parametrize("zoom, position", [(1.0, (0, 0)), (0.5, (37, -21)), (2.3, (-150, 90))])
+def test_the_checkerboard_is_16_image_pixels_a_square_and_follows_the_image(zoom, position):
+    artist, pixels = _paintedCanvas(zoom=zoom, position=position)
+    cell, origin = artist._cellSize(), artist._imageOrigin()
+    seen = 0
+    for row in range(-5, 9):
+        for col in range(-5, 9):  # past the image on every side too
+            x, y = int(origin.x() + (col + 0.5) * 16 * cell), int(origin.y() + (row + 0.5) * 16 * cell)
+            if 0 <= x < 400 and 0 <= y < 300:
+                expected = artist._theme.paper if (row + col) % 2 else artist._theme.clay200
+                assert pixels[y, x].tolist() == _rgb(expected)
+                seen += 1
+    assert seen >= 4
+
+
+def test_the_border_is_just_outside_the_image_at_any_zoom_and_pan():
+    rng = np.random.default_rng(0)
+    views = [(1.0, (0, 0))] + [(rng.uniform(0.15, 0.7), rng.uniform(-30, 30, 2)) for _ in range(25)]
+    for zoom, position in views:
+        artist, pixels = _paintedCanvas(nothing=False, zoom=zoom, position=position)
+        ys, xs = np.nonzero((pixels == (200, 30, 30)).all(axis=2))
+        top, bottom, left, right = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+        assert len(ys) == (bottom - top) * (right - left)  # nothing drawn over the image
+        cell = artist._cellSize()
+        assert abs((right - left) - 64 * cell) <= 1 and abs((bottom - top) - 48 * cell) <= 1
+        w = CanvasArtist.BORDER_WIDTH
+        assert left >= w and top >= w and right <= 400 - w and bottom <= 300 - w  # all of it on screen
+        ink = (pixels == _rgb(artist._theme.ink)).all(axis=2)
+        assert ink.sum() == (bottom - top + 2 * w) * (right - left + 2 * w) - len(ys)
+        ring = ink[top - w:bottom + w, left - w:right + w].copy()
+        ring[w:-w, w:-w] = True
+        assert ring.all()
