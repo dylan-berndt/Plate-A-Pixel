@@ -276,8 +276,8 @@ class CanvasArtist(QWidget):
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing, False)
-        # Around the image: the same color the import window has around its own.
-        painter.fillRect(self.rect(), QColor(self._theme.clay300))
+        # Around the image: darker than the side panels (clay400), so it stands apart from them.
+        painter.fillRect(self.rect(), QColor(self._theme.clay500))
 
         pc = self._projectController
         if pc is not None:

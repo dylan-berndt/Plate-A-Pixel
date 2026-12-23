@@ -778,7 +778,7 @@ def test_the_checkerboard_is_16_image_pixels_a_square_and_only_behind_the_image(
     outside[max(0, image.y() - w):max(0, image.y() + image.height() + w),
             max(0, image.x() - w):max(0, image.x() + image.width() + w)] = False
     assert outside.any()
-    assert (pixels[outside] == _rgb(theme.clay300)).all()
+    assert (pixels[outside] == _rgb(theme.clay500)).all()
 
 
 def test_the_border_is_just_outside_the_image_at_any_zoom_and_pan():
