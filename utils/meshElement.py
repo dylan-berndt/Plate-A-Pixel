@@ -222,7 +222,8 @@ class MeshElement(QOpenGLWidget):
         # geometry rather than just cost a bit of harmless overdraw on this
         # low-poly mesh.
         theme = self._theme
-        r, g, b = (int(theme.clay200[i:i + 2], 16) / 255.0 for i in (1, 3, 5))
+        # The same surround as the canvas and layer views.
+        r, g, b = (int(theme.clay500[i:i + 2], 16) / 255.0 for i in (1, 3, 5))
         GL.glClearColor(r, g, b, 1.0)
         self._program = GLShaders.compileProgram(
             GLShaders.compileShader(VERTEX_SHADER, GL.GL_VERTEX_SHADER),
