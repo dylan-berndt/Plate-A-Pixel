@@ -55,3 +55,23 @@ def test_triangles_to_arrays_matches_the_original_per_triangle_loop():
 
     assert np.allclose(positions, expectedPositions)
     assert np.allclose(normals, expectedNormals, atol=1e-5)
+
+
+def test_the_preview_has_the_cells_real_proportions(controller):
+    from utils.meshElement import MeshElement
+    settings = controller.project.viewSettings
+    settings.cellWidth, settings.cellHeight = 5.0, 5.0
+    element = MeshElement()
+    element.bindProject(controller)
+    assert element._layerScale == 1.0
+    element.target = np.array([4.0, 2.0, 6.0], dtype=np.float32)
+    controller.canvasController.setCellHeight(2.0)
+    assert element._layerScale == 0.4
+    assert np.allclose(element.target, (4.0, 0.8, 6.0))  # still on the same spot of the model
+    controller.undo()
+    assert element._layerScale == 1.0 and np.allclose(element.target, (4.0, 2.0, 6.0))
+    controller.canvasController.setCellWidth(10.0)
+    assert element._layerScale == 0.5
+    element.bindProject(None)
+    controller.canvasController.setCellWidth(5.0)  # no longer listening
+    assert element._layerScale == 0.5

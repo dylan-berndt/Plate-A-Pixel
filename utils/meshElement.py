@@ -165,6 +165,9 @@ class MeshElement(QOpenGLWidget):
         self._colorBuffers = []
         self._program = None
         self._meshDirty = False
+        # A layer's height over a cell's width: the mesh itself is in cells and
+        # layers (see objExport.py), so this is what gives it its real shape.
+        self._layerScale = 1.0
         self._showBase = True
         self._meshes = None  # drawn instead of the project's own, if set
         self._grooves = ()
@@ -181,13 +184,26 @@ class MeshElement(QOpenGLWidget):
         if self._projectController is not None:
             self._projectController.meshReady.disconnect(self._onMeshChanged)
             self._projectController.meshInvalidated.disconnect(self._onMeshChanged)
+            self._projectController.viewSettingsChanged.disconnect(self._refreshLayerScale)
         self._projectController = projectController
         if projectController is not None:
             projectController.meshReady.connect(self._onMeshChanged)
             projectController.meshInvalidated.connect(self._onMeshChanged)
+            projectController.viewSettingsChanged.connect(self._refreshLayerScale)
+            self._refreshLayerScale()
         self._meshDirty = True
         self._resetCamera = True
         self.update()
+
+    def _refreshLayerScale(self):
+        """Follows the project's cell width and height, keeping the camera on
+        the same part of the model."""
+        settings = self._projectController.project.viewSettings
+        scale = settings.cellHeight / settings.cellWidth
+        if scale != self._layerScale:
+            self.target = self.target * np.array([1.0, scale / self._layerScale, 1.0], dtype=np.float32)
+            self._layerScale = scale
+            self.update()
 
     def _onMeshChanged(self):
         self._meshDirty = True
@@ -250,7 +266,7 @@ class MeshElement(QOpenGLWidget):
         aspect = self.width() / max(1, self.height())
         view = self._viewMatrix()
         projection = _perspective(np.radians(45), aspect, 0.1, max(self.distance * 4, 10.0))
-        mvp = projection @ view
+        mvp = projection @ view @ np.diag([1.0, self._layerScale, 1.0, 1.0])
 
         GL.glUseProgram(self._program)
         GL.glUniformMatrix4fv(GL.glGetUniformLocation(self._program, "uMVP"), 1, GL.GL_TRUE, mvp.astype(np.float32))
@@ -320,7 +336,7 @@ class MeshElement(QOpenGLWidget):
 
         if getattr(self, "_resetCamera", False) and allPositions:
             allPoints = np.concatenate(allPositions, axis=0)
-            low, high = allPoints.min(axis=0), allPoints.max(axis=0)
+            low, high = (end * (1.0, self._layerScale, 1.0) for end in (allPoints.min(axis=0), allPoints.max(axis=0)))
             self.target = (low + high) / 2.0
             self.distance = max(float(np.linalg.norm(high - low)), 1.0) * 1.4
             self._resetCamera = False
