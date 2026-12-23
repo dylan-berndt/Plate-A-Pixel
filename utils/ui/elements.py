@@ -629,10 +629,10 @@ class NumberField(BubbleLineEdit):
         self._decimals = decimals
         self._value = minimum
         self.setFixedSize(width, BubbleButton.HEIGHT)
-        # Right-aligned: always whole art pixels from the edge (centring can be
-        # half of one off), and the end being typed at stays put.
-        self.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        self.setTextMargins(BUBBLE_BORDER, BUBBLE_BORDER, BUBBLE_BORDER, BUBBLE_BORDER)
+        # Left-aligned, and 1px more margin on the right: a number too long to
+        # fit is scrolled 1px extra, for the cursor, and the odd width makes
+        # up for it, so it's cut off between art pixels rather than in one.
+        self.setTextMargins(BUBBLE_BORDER, BUBBLE_BORDER, BUBBLE_BORDER + 1, BUBBLE_BORDER)
         validator = QDoubleValidator(minimum, maximum, decimals, self)
         validator.setNotation(QDoubleValidator.StandardNotation)
         self.setValidator(validator)
