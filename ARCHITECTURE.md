@@ -644,8 +644,8 @@ concern, not domain state).
 - **`canvasElement.py`** — the 2D views: `CanvasArtist` (paints
   `canvas.map` through `canvas.palette.colors`, the selection overlay and
   its marching-ants outline, a border just outside the image, and a
-  checkerboard of 16x16 image pixel squares anchored to it, and owns
-  pan/zoom) and `CanvasArea` (routes
+  checkerboard of 16x16 image pixel squares behind it, solid color around
+  it, and owns pan/zoom) and `CanvasArea` (routes
   mouse events to `ToolController.press`/`drag`/`release`, and handles
   middle-drag pan / wheel zoom directly since those are view navigation,
   not an edit). `LayerCanvasArtist(CanvasArtist)` is the layer view - same

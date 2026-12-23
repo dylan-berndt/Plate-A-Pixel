@@ -756,19 +756,29 @@ def _rgb(color):
     return list(QColor(color).getRgb()[:3])
 
 
-@pytest.mark.parametrize("zoom, position", [(1.0, (0, 0)), (0.5, (37, -21)), (2.3, (-150, 90))])
-def test_the_checkerboard_is_16_image_pixels_a_square_and_follows_the_image(zoom, position):
-    artist, pixels = _paintedCanvas(zoom=zoom, position=position)
+@pytest.mark.parametrize("zoom, position", [(1.0, (0, 0)), (0.5, (37, -21)), (0.55, (3, 8)), (2.3, (-150, 90))])
+def test_the_checkerboard_is_16_image_pixels_a_square_and_only_behind_the_image(zoom, position):
+    # 40 rows: the last row of squares is cut off halfway, at the image's edge.
+    artist, pixels = _paintedCanvas(shape=(40, 64), zoom=zoom, position=position)
     cell, origin = artist._cellSize(), artist._imageOrigin()
-    seen = 0
-    for row in range(-5, 9):
-        for col in range(-5, 9):  # past the image on every side too
-            x, y = int(origin.x() + (col + 0.5) * 16 * cell), int(origin.y() + (row + 0.5) * 16 * cell)
+    theme = artist._theme
+    squares = 0
+    for row in range(3):
+        for col in range(4):
+            x, y = int(origin.x() + (col + 0.5) * 16 * cell), int(origin.y() + (row + 0.25) * 16 * cell)
             if 0 <= x < 400 and 0 <= y < 300:
-                expected = artist._theme.paper if (row + col) % 2 else artist._theme.clay200
-                assert pixels[y, x].tolist() == _rgb(expected)
-                seen += 1
-    assert seen >= 4
+                assert pixels[y, x].tolist() == _rgb(theme.paper if (row + col) % 2 else theme.clay200)
+                squares += 1
+    assert squares >= 2
+
+    # Everything past the border is the one solid color.
+    image = artist._imageRect(artist._projectController.project.canvas, cell, origin)
+    w = CanvasArtist.BORDER_WIDTH
+    outside = np.ones(pixels.shape[:2], dtype=bool)
+    outside[max(0, image.y() - w):max(0, image.y() + image.height() + w),
+            max(0, image.x() - w):max(0, image.x() + image.width() + w)] = False
+    assert outside.any()
+    assert (pixels[outside] == _rgb(theme.clay300)).all()
 
 
 def test_the_border_is_just_outside_the_image_at_any_zoom_and_pan():
