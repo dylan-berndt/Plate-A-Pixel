@@ -39,7 +39,7 @@ class ToolRail(Panel):
         self._toolController = toolController
 
         layout = QVBoxLayout(self)
-        layout.setSpacing(6)
+        layout.setSpacing(3)
 
         self._toolGroup = QButtonGroup(self)
         self._toolGroup.setExclusive(True)
@@ -49,7 +49,7 @@ class ToolRail(Panel):
             layout.addWidget(label)
             grid = QGridLayout()
             grid.setContentsMargins(0, 0, 0, 0)
-            grid.setSpacing(4)
+            grid.setSpacing(2)
             for index, (name, spriteName, tooltip) in enumerate(tools):
                 button = ToolTileButton(
                     spriteName, tooltip=tooltip, theme=theme,

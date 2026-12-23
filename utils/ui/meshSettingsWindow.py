@@ -15,7 +15,7 @@ def cellSizeFields(onWidth, onHeight, theme: Theme):
         for onChange in (onWidth, onHeight)
     )
     sizeRow = row(widthField, SectionLabel("Width", theme=theme), Text("X"),
-                  heightField, SectionLabel("Height", theme=theme), spacing=8)
+                  heightField, SectionLabel("Height", theme=theme), spacing=4)
     return sizeRow, widthField, heightField
 
 

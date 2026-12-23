@@ -15,7 +15,7 @@ class ThemedMenu(QMenu):
         super().__init__(title, parent)
         self.setStyleSheet(f"""
             QMenu {{ background: {theme.paper}; color: {theme.ink}; border: {theme.borderWidth}px solid {theme.ink}; }}
-            QMenu::item {{ padding: 5px 20px; }}
+            QMenu::item {{ padding: 3px 10px 2px 10px; }}
             QMenu::item:selected {{ background: {theme.clay200}; }}
         """)
 
@@ -77,7 +77,7 @@ class MenuBar(QMenuBar):
         # stylesheet) is light and would otherwise cascade here too.
         self.setStyleSheet(f"""
             QMenuBar {{ background: {theme.clay950}; color: {theme.paper}; padding: 0; spacing: 0; }}
-            QMenuBar::item {{ background: transparent; padding: 4px {self.PADDING_RIGHT}px 0 {EDGE_INSET}px; }}
+            QMenuBar::item {{ background: transparent; padding: 2px {self.PADDING_RIGHT}px 0 {EDGE_INSET}px; }}
             QMenuBar::item:selected {{ background: rgba(255, 255, 255, 0.12); }}
         """)
 

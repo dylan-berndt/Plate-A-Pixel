@@ -56,7 +56,7 @@ class ExportDialog(PopupWindow):
     color at a time, a color in many pieces is normal."""
 
     SHOW_PIECES = False
-    PREVIEW_SIZE = 280
+    PREVIEW_SIZE = 140
     DEBOUNCE_MS = 200
     PREVIEW_POLL_MS = 50
 

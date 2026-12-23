@@ -27,12 +27,12 @@ class ToolOptionsBar(Panel):
 
         self._layout = QHBoxLayout(self)
         self._layout.setContentsMargins(EDGE_INSET, 0, EDGE_INSET, 0)
-        self._layout.setSpacing(6)
+        self._layout.setSpacing(3)
 
         self._optionsContainer = QWidget()
         self._optionsLayout = QHBoxLayout(self._optionsContainer)
         self._optionsLayout.setContentsMargins(0, 0, 0, 0)
-        self._optionsLayout.setSpacing(12)
+        self._optionsLayout.setSpacing(6)
         self._layout.addWidget(self._optionsContainer, 1)
 
         self._undoButton = SpriteButton("controls/button_undo", onClick=self._undo, tooltip="Undo")

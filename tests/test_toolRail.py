@@ -72,7 +72,7 @@ def test_clicking_a_rail_button_activates_that_tool(rail, appController):
 
 
 def test_tile_button_footprint_covers_the_shadow(rail):
-    assert rail._toolButtons["brushColor"].size().toTuple() == (42, 42)  # an 18px tile + 3px shadow, at 2x
+    assert rail._toolButtons["brushColor"].size().toTuple() == (21, 21)  # an 18px tile + 3px shadow
 
 
 def test_tile_button_paints_without_error_checked_and_unchecked(rail):
@@ -222,6 +222,7 @@ def test_the_primary_and_secondary_swatches_get_a_white_outline(paletteRail, app
     state.setSecondaryColor(NOTHING)
     grid = paletteRail._grid
     assert grid._selected == {2, NOTHING}
+    grid.grab()  # lays it out
     image = grid.grab().toImage()
     corner = grid._rect(2 + 1).topLeft()  # palette index 2 is slot 3, after the nothing swatch
     assert QColor(image.pixel(corner)) == QColor("#ffffff")

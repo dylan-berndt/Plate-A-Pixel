@@ -63,7 +63,7 @@ def test_segmented_control_selects_one_and_joins_only_inner_sides():
 
 def test_sprite_button_is_the_size_of_its_sprite():
     button = SpriteButton("controls/button_undo")
-    assert button.size().toTuple() == (30, 26)
+    assert button.size().toTuple() == (15, 13)
     button.setEnabled(False)
     button.grab()
 

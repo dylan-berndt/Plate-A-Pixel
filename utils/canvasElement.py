@@ -30,7 +30,7 @@ class CanvasArtist(QWidget):
     (a recolor only updates the Palette entry)."""
 
     CHECKER_SIZE = 16  # image pixels across one square of the checkerboard
-    BORDER_WIDTH = STANDARD_SCALE  # screen pixels: one art pixel
+    BORDER_WIDTH = STANDARD_SCALE  # one art pixel, at any zoom
 
     # Explicit dash pattern (in pen-width units: 3 on, 2 off), not the
     # predefined Qt.DashLine - its exact period isn't part of the public
@@ -314,12 +314,13 @@ class CanvasArtist(QWidget):
         painter.setPen(QColor(self._theme.ink))
         painter.drawText(box, Qt.AlignCenter, text)
 
-    @staticmethod
-    def _imageRect(canvas, cell, origin):
-        """The screen pixels the image covers: its edges, rounded."""
+    def _imageRect(self, canvas, cell, origin):
+        """What the image covers: its edges, rounded to screen pixels."""
         rows, cols = canvas.map.shape
-        left, top = round(origin.x()), round(origin.y())
-        return QRect(left, top, round(origin.x() + cell * cols) - left, round(origin.y() + cell * rows) - top)
+        scale = self.devicePixelRatioF()
+        snap = lambda value: math.floor(value * scale + 0.5) / scale  # half up, as Qt does it
+        left, top = snap(origin.x()), snap(origin.y())
+        return QRectF(left, top, snap(origin.x() + cell * cols) - left, snap(origin.y() + cell * rows) - top)
 
     def _paintChecker(self, painter: QPainter, canvas, cell, origin):
         """The checkerboard behind the image, seen through its NOTHING
@@ -343,12 +344,12 @@ class CanvasArtist(QWidget):
         """A line around the image, BORDER_WIDTH screen pixels at any zoom,
         entirely outside it."""
         image = self._imageRect(canvas, cell, origin)
-        left, top, right, bottom = image.x(), image.y(), image.x() + image.width(), image.y() + image.height()
+        left, top, right, bottom = image.left(), image.top(), image.right(), image.bottom()
         w, ink = self.BORDER_WIDTH, QColor(self._theme.ink)
-        painter.fillRect(left - w, top - w, right - left + 2 * w, w, ink)
-        painter.fillRect(left - w, bottom, right - left + 2 * w, w, ink)
-        painter.fillRect(left - w, top, w, bottom - top, ink)
-        painter.fillRect(right, top, w, bottom - top, ink)
+        painter.fillRect(QRectF(left - w, top - w, right - left + 2 * w, w), ink)
+        painter.fillRect(QRectF(left - w, bottom, right - left + 2 * w, w), ink)
+        painter.fillRect(QRectF(left - w, top, w, bottom - top), ink)
+        painter.fillRect(QRectF(right, top, w, bottom - top), ink)
 
     def _paintImage(self, painter: QPainter, canvas, cell, origin):
         rows, cols = canvas.map.shape
@@ -471,7 +472,8 @@ class CanvasArtist(QWidget):
         relative to huge zoomed-in ones - then divided back by `cell`
         since the path it strokes is drawn under a scale(cell, cell)
         transform, same as the path's own coordinates are."""
-        return min(3.0, max(1.0, cell * 0.12)) / cell
+        scale = self.devicePixelRatioF()
+        return min(3.0 / scale, max(1.0 / scale, cell * 0.12)) / cell
 
     def _paintMarchingAnts(self, painter: QPainter, path, cell, color, dashPattern=None, capStyle=None):
         """Strokes `path` (already under the caller's translate/scale -
@@ -854,7 +856,7 @@ class LayerCanvasArtist(CanvasArtist):
         native-size number scaled by the pixel's size, so it keeps its size
         and place relative to the pixel at any zoom. Dark on light grays,
         light on dark. Only the cells on screen are drawn."""
-        scale = cell / self.LABEL_GRID
+        scale = cell * self.devicePixelRatioF() / self.LABEL_GRID
         if not self.showLabels or scale < 1 or self._layerRange is None:
             return
         lo, hi = self._layerRange

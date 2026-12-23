@@ -104,13 +104,13 @@ class ColorPlane(QWidget):
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton:
-            pos = event.position().toPoint()
+            pos = event.position()
             self._dragging = "plane" if pos.x() < self._planeSize[0] * S else "strip"
             self._pick(pos)
 
     def mouseMoveEvent(self, event):
         if self._dragging is not None:
-            self._pick(event.position().toPoint())
+            self._pick(event.position())
 
     def mouseReleaseEvent(self, event):
         self._dragging = None

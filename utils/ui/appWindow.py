@@ -164,7 +164,7 @@ class AppWindow(QMainWindow):
         rootLayout.addWidget(self._statusBar)
 
         self.setCentralWidget(central)
-        self.resize(1440, 900)
+        self.resize(720, 450)
 
         appController.projectOpened.connect(self._onProjectOpened)
         appController.projectClosed.connect(self._onProjectClosed)
@@ -287,7 +287,7 @@ class AppWindow(QMainWindow):
             if not self._meshSettingsPlaced:
                 window.adjustSize()
                 corner = self.mapToGlobal(self.rect().topRight())
-                window.move(corner.x() - window.width() - 160, corner.y() + 120)
+                window.move(corner.x() - window.width() - 80, corner.y() + 60)
                 self._meshSettingsPlaced = True
         window.show()
         window.raise_()

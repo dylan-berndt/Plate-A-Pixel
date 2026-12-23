@@ -515,7 +515,10 @@ concern, not domain state).
 - **`utils/ui/sprites.py`** — `sprite("tools/brush_color", scale)` loads a
   PNG from `assets/sprites/` (exported from `assets/work/*.aseprite` by
   `assets/export_sprites.lua`, whose manifest says which layer is which
-  variant). `STANDARD_SCALE` (2) is the one art-to-screen scale.
+  variant). Every size in the app is
+  in art pixels: Qt draws each of its pixels as two of the screen's
+  (`QT_SCALE_FACTOR`, set in `main()`), so nothing it lays out or scrolls
+  can land half way through one.
 - **Shared drawn pieces** (`elements.py`, `nineSlice.py`) — use these
   rather than styling a control by hand:
   - `paintBubble` — the bubble art at any size, cream or selected-blue,

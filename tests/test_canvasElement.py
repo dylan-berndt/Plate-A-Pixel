@@ -462,7 +462,7 @@ def test_advance_march_wrapping_renders_the_same_brush_preview_as_the_unwrapped_
     # above - that alone doesn't rule out, say, a sign error).
     artist = CanvasArtist()
     artist.bindProject(controller)
-    artist.resize(244, 244)  # 240 for the image, plus its border
+    artist.resize(242, 242)  # 240 for the image, plus its border
     canvas = controller.project.canvas
     artist.setBrushPreview(3, 3, 3)
     cell, origin = artist._cellSize(), artist._imageOrigin()
@@ -673,12 +673,12 @@ def _labelInkBox(cell):
     canvas.layers[:] = 1
     canvas.layers[0, 0] = 7  # darkest of a 1..7 range: a light number on a dark pixel
     artist = LayerCanvasArtist()
-    artist.resize(604, 604)  # 600 for the image, plus its border
+    artist.resize(602, 602)  # 600 for the image, plus its border
     artist.bindProject(ProjectController(Project(canvas, viewSettings=ViewSettings(hollow=False, baseMargin=0))))
     artist.setShowLabels(True)
     artist.zoom = cell * 6 / 600
     image = artist.grab().toImage()
-    origin = (604 - cell * 6) // 2
+    origin = (602 - cell * 6) // 2
     background = image.pixelColor(origin, origin)
     inked = [(x, y) for y in range(cell) for x in range(cell)
              if image.pixelColor(origin + x, origin + y) != background]
@@ -713,11 +713,11 @@ def test_layer_numbers_are_cached_until_the_layers_change():
     canvas.layers[:] = 1
     canvas.layers[0, 0] = 7
     artist = LayerCanvasArtist()
-    artist.resize(604, 604)  # 600 for the image, plus its border
+    artist.resize(602, 602)  # 600 for the image, plus its border
     artist.bindProject(ProjectController(Project(canvas, viewSettings=ViewSettings(hollow=False, baseMargin=0))))
     artist.setShowLabels(True)
     artist.zoom = 20 * 6 / 600
-    target = QImage(604, 604, QImage.Format_ARGB32_Premultiplied)
+    target = QImage(602, 602, QImage.Format_ARGB32_Premultiplied)
 
     artist.render(target)
     first = artist._overlay
@@ -775,8 +775,9 @@ def test_the_checkerboard_is_16_image_pixels_a_square_and_only_behind_the_image(
     image = artist._imageRect(artist._projectController.project.canvas, cell, origin)
     w = CanvasArtist.BORDER_WIDTH
     outside = np.ones(pixels.shape[:2], dtype=bool)
-    outside[max(0, image.y() - w):max(0, image.y() + image.height() + w),
-            max(0, image.x() - w):max(0, image.x() + image.width() + w)] = False
+    edges = (image.top() - w, image.bottom() + w, image.left() - w, image.right() + w)
+    top, bottom, left, right = (max(0, int(edge)) for edge in edges)
+    outside[top:bottom, left:right] = False
     assert outside.any()
     assert (pixels[outside] == _rgb(theme.clay500)).all()
 

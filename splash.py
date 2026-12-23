@@ -11,10 +11,9 @@ from PySide6.QtGui import QColor, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QWidget
 
 SPRITES_DIR = Path(__file__).resolve().parent / "assets" / "sprites"
-# The PNG is exported at 4 pixels per art pixel; the app draws at 2 (see
-# STANDARD_SCALE in utils/ui/sprites.py).
+# The PNG is exported at 4 pixels per art pixel; the app draws at 1, which
+# Qt scales up (see main.py).
 IMAGE_SCALE = 4
-STANDARD_SCALE = 2
 # The blue bubble's columns that are drawn as they are at each end; the
 # ones between are stretched (as BUBBLE_CORNER in utils/ui/nineSlice.py).
 BUBBLE_CORNER = 3
@@ -40,12 +39,10 @@ class SplashScreen(QWidget):
         artWidth = self._image.width() // IMAGE_SCALE
         artHeight = self._image.height() // IMAGE_SCALE
         area = QApplication.primaryScreen().availableGeometry()
-        self._scale = STANDARD_SCALE if artWidth * STANDARD_SCALE <= area.width() else 1
-        s = self._scale
-        self._imageRect = QRect(0, 0, artWidth * s, artHeight * s)
+        self._imageRect = QRect(0, 0, artWidth, artHeight)
         # Inside the white frame; the image's bottom border is its top side.
-        self._trough = QRect(s, artHeight * s, (artWidth - 2) * s, self._bubble.height() * s)
-        self.setFixedSize(self._imageRect.width(), self._imageRect.height() + self._trough.height() + s)
+        self._trough = QRect(1, artHeight, artWidth - 2, self._bubble.height())
+        self.setFixedSize(self._imageRect.width(), self._imageRect.height() + self._trough.height() + 1)
         self.move(area.center() - self.rect().center())
 
     def progress(self):
@@ -74,9 +71,9 @@ class SplashScreen(QWidget):
         self._paintBubble(painter)
 
     def _paintBubble(self, painter):
-        s, c = self._scale, BUBBLE_CORNER
+        c = BUBBLE_CORNER
         # Whole art pixels, so the end of the bar stays on the art's grid.
-        width = round(self._trough.width() // s * self._progress)
+        width = round(self._trough.width() * self._progress)
         if width < 2 * c:
             return  # too short to have both round ends
         x, y, h = self._trough.x(), self._trough.y(), self._bubble.height()
@@ -86,5 +83,5 @@ class SplashScreen(QWidget):
             (width - c, c, self._bubble.width() - c, c),
         ):
             painter.drawPixmap(
-                QRect(x + left * s, y, w * s, h * s), self._bubble, QRect(sourceLeft, 0, sourceWidth, h),
+                QRect(x + left, y, w, h), self._bubble, QRect(sourceLeft, 0, sourceWidth, h),
             )

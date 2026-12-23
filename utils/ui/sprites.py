@@ -8,9 +8,10 @@ ASSETS_DIR = Path(__file__).resolve().parent.parent.parent / "assets"
 # are the manifest's: "tools/brush_color", "controls/radio_on", ...
 SPRITES_DIR = ASSETS_DIR / "sprites"
 
-# Screen pixels per art pixel, for everything drawn in the app - art at two
-# different scales side by side reads as broken.
-STANDARD_SCALE = 2
+# Qt pixels per art pixel, for everything drawn in the app - art at two
+# different scales side by side reads as broken. Qt itself draws each of its
+# pixels as two of the screen's (QT_SCALE_FACTOR, set in main.py).
+STANDARD_SCALE = 1
 
 _cache = {}
 

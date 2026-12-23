@@ -4,9 +4,8 @@ from PySide6.QtWidgets import QApplication
 
 from .sprites import ASSETS_DIR
 
-# The bundled font's native size: one font pixel per screen pixel. Only
-# multiples of this are crisp. Theme.fontSize is 2x it, so text and sprites
-# (STANDARD_SCALE) share a pixel size.
+# The bundled font's native size: one font pixel per Qt pixel, the same as
+# the sprites. Only multiples of this are crisp.
 NATIVE_FONT_SIZE = 6
 
 

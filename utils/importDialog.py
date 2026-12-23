@@ -64,8 +64,9 @@ class _PixelPreview(QWidget):
         return self.rect().adjusted(line, line, -line, -line)
 
     def fitZoom(self):
+        """In screen pixels per image pixel, like every zoom here."""
         inner = self._inner()
-        fit = min(inner.width() / self._image.width(), inner.height() / self._image.height())
+        fit = min(inner.width() / self._image.width(), inner.height() / self._image.height()) * self.devicePixelRatioF()
         return int(fit) if fit >= 1 else fit
 
     def zoom(self):
@@ -73,7 +74,7 @@ class _PixelPreview(QWidget):
 
     def _target(self):
         inner = QRectF(self._inner())
-        zoom = self.zoom()
+        zoom = self.zoom() / self.devicePixelRatioF()
         width, height = self._image.width() * zoom, self._image.height() * zoom
         centre = inner.center() + self._offset
         return QRectF(centre.x() - width / 2, centre.y() - height / 2, width, height)
@@ -89,7 +90,10 @@ class _PixelPreview(QWidget):
             painter.setRenderHint(QPainter.SmoothPixmapTransform, self.zoom() < 1)
             # Transparent pixels come in as nothing: the checkerboard shows
             # through (only where it's on screen - zoomed in, the image is huge).
+            painter.save()
+            painter.setClipRect(target.intersected(QRectF(inner)))
             paintNothing(painter, target.toAlignedRect().intersected(inner), self._theme)
+            painter.restore()
             painter.drawImage(target, self._image)
         painter.end()
 

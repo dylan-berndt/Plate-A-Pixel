@@ -83,7 +83,7 @@ class EdgeResizer(QObject):
     view is a QOpenGLWidget - so this follows the widget's WinIdChange
     (and Show) and moves onto whichever QWindow is current."""
 
-    def __init__(self, window, margin: int = 4):
+    def __init__(self, window, margin: int = 2):
         super().__init__(window)
         self._window = window
         self._margin = margin

@@ -1,4 +1,5 @@
 import faulthandler
+import os
 import sys
 
 # Native crashes (an access violation inside a C extension) otherwise end
@@ -53,6 +54,11 @@ def loadLibraries(splash):
 
 
 def main():
+    # One of Qt's pixels is one art pixel, two of the screen's: every size in the
+    # app is in art pixels, and nothing Qt lays out or scrolls by itself can land
+    # half way through one. Has to be set before the QApplication is made.
+    os.environ["QT_SCALE_FACTOR"] = "2"
+
     # MeshElement's shaders are GLSL 150 (GL 3.2) - without requesting that
     # explicitly, the context Qt creates is whatever the platform/driver
     # defaults to, which isn't guaranteed to satisfy that version on every

@@ -102,7 +102,17 @@ def test_every_field_is_the_same_size(window):
     assert len({(field.width(), field.height()) for field in window._fields()}) == 1
 
 
-def test_the_window_opens_wider_than_its_content_needs(window):
-    window.show()
-    assert window.width() == MeshSettingsWindow.OPEN_WIDTH > window.minimumWidth()
-    window.close()
+def test_the_window_opens_wider_than_its_content_needs(appController):
+    from PySide6.QtWidgets import QApplication
+    from utils.ui.base import Theme
+    from utils.ui.fonts import applyAppStyle
+    font = QApplication.font()
+    applyAppStyle(Theme())  # the app's own font: what the content needs depends on it
+    try:
+        window = MeshSettingsWindow()
+        window.bindProject(appController.activeController)
+        window.show()
+        assert window.width() == MeshSettingsWindow.OPEN_WIDTH > window.minimumWidth()
+        window.close()
+    finally:
+        QApplication.setFont(font)

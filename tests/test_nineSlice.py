@@ -24,8 +24,8 @@ def test_corner_size_leaving_no_room_for_edges_raises():
 
 
 def test_at_its_own_size_the_bubble_is_exactly_the_sprite():
-    expected = sprite("controls/segment_round", 2).toImage().convertToFormat(QImage.Format_ARGB32)
-    assert _paintedBubble(16, 26) == expected
+    expected = sprite("controls/segment_round").toImage().convertToFormat(QImage.Format_ARGB32)
+    assert _paintedBubble(8, 13) == expected
 
 
 def test_bubble_is_round_where_free_and_square_where_joined():

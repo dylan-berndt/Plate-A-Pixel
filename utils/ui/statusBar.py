@@ -18,7 +18,7 @@ class StatusBar(QWidget):
         self._theme = theme
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(14, 2, 14, 2)
+        layout.setContentsMargins(7, 1, 7, 1)
 
         self._leftLabel = MonoText("", theme=theme)
         layout.addWidget(self._leftLabel)

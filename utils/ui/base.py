@@ -68,10 +68,10 @@ class Theme:
     # One family at one size: it's a pixel font, only crisp at multiples of
     # its 6px native size (see fonts.py), so widgets don't set their own sizes.
     fontFamily: str = "Vidae Doe Plate"
-    fontSize: int = 12
+    fontSize: int = 6
 
     # Every plain line in the app: one art pixel (see sprites.STANDARD_SCALE).
-    borderWidth: int = 2
+    borderWidth: int = 1
 
     # -- legacy aliases some existing call sites still expect --
     @property
@@ -124,7 +124,7 @@ class Theme:
         QPushButton {{
             background-color: {self.paper};
             border: {self.borderWidth}px solid {self.ink};
-            padding: 6px;
+            padding: 3px;
         }}
         QPushButton:hover {{
             background-color: {self.clay200};
@@ -139,12 +139,12 @@ class Theme:
         QLineEdit, QComboBox {{
             background-color: {self.paper};
             border: {self.borderWidth}px solid {self.ink};
-            padding: 3px 6px;
+            padding: 1px 3px 2px 3px;
         }}
         QToolTip {{
             background-color: {self.ink};
             color: {self.paper};
             border: none;
-            padding: 4px 6px;
+            padding: 2px 3px;
         }}
         """

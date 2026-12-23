@@ -234,7 +234,8 @@ class MeshElement(QOpenGLWidget):
         self._normalLoc = GL.glGetAttribLocation(self._program, "normal")
 
     def resizeGL(self, w, h):
-        GL.glViewport(0, 0, max(1, w), max(1, h))
+        scale = self.devicePixelRatioF()  # w and h are Qt's pixels, the viewport the screen's
+        GL.glViewport(0, 0, max(1, round(w * scale)), max(1, round(h * scale)))
 
     def paintGL(self):
         if self._meshDirty:
@@ -314,8 +315,8 @@ class MeshElement(QOpenGLWidget):
     # -- navigation ---------------------------------------------------
 
     def orbit(self, dx, dy):
-        self.yaw -= dx * 0.01
-        self.pitch = min(np.radians(89), max(np.radians(-89), self.pitch + dy * 0.01))
+        self.yaw -= dx * 0.02
+        self.pitch = min(np.radians(89), max(np.radians(-89), self.pitch + dy * 0.02))
         self.update()
 
     def pan(self, dx, dy):
@@ -329,7 +330,7 @@ class MeshElement(QOpenGLWidget):
         right = np.cross(forward, (0, 1, 0))
         right /= np.linalg.norm(right)
         up = np.cross(right, forward)
-        scale = self.distance * 0.0015
+        scale = self.distance * 0.003
         self.target = self.target - right * dx * scale + up * dy * scale
         self.update()
 

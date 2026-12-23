@@ -189,7 +189,7 @@ class Dropdown(QComboBox):
             self.addItem(label, value)
         t = BUBBLE_BORDER
         self.setStyleSheet(
-            f"QComboBox {{ background: transparent; border: none; padding: 2px {t + 18}px 2px {t + 4}px; }}"
+            f"QComboBox {{ background: transparent; border: none; padding: 1px {t + 9}px 1px {t + 2}px; }}"
         )
 
     def paintEvent(self, event):
@@ -233,6 +233,7 @@ class _TitleBar(QWidget):
         layout.setContentsMargins(3 * STANDARD_SCALE, 0, 3 * STANDARD_SCALE, 0)
         label = Text(title)
         label.setStyleSheet(f"color: {theme.paper};")
+        label.setContentsMargins(0, 1, 0, 0)  # an even height to centre the text in, with none left over
         layout.addWidget(label)
         layout.addStretch(1)
         layout.addWidget(WindowControls(("close",)))
@@ -377,7 +378,7 @@ class GlyphButton(QPushButton):
         super().__init__(text, **kwargs)
         self.setCursor(Qt.PointingHandCursor)
         self.setStyleSheet(
-            f"QPushButton {{ background: transparent; border: none; color: {color}; padding: 0 6px; }}"
+            f"QPushButton {{ background: transparent; border: none; color: {color}; padding: 0 3px; }}"
         )
         if onClick is not None:
             self.clicked.connect(onClick)
@@ -391,7 +392,7 @@ class BubbleButton(QPushButton):
     HEIGHT = 13 * STANDARD_SCALE
 
     def __init__(self, text: str = "", onClick=None, checkable: bool = False, joinLeft: bool = False,
-                 joinRight: bool = False, padding: str = "0 6px 0 8px", theme: Theme = None, **kwargs):
+                 joinRight: bool = False, padding: str = "0 3px 0 4px", theme: Theme = None, **kwargs):
         super().__init__(text, **kwargs)
         theme = theme or Theme()
         self._joins = {"joinLeft": joinLeft, "joinRight": joinRight}
@@ -569,35 +570,31 @@ class SegmentedControl(QWidget):
             button.setChecked(True)
 
 
-class _TextCursorStyle(QProxyStyle):
-    """The system's style, with a text cursor one art pixel wide."""
-
-    def pixelMetric(self, metric, option=None, widget=None):
-        if metric == QStyle.PM_TextCursorWidth:
-            return STANDARD_SCALE
-        return super().pixelMetric(metric, option, widget)
-
-
 class BubbleLineEdit(QLineEdit):
     """A text field drawn with the bubble art."""
 
     def __init__(self, text: str = "", theme: Theme = None, **kwargs):
         super().__init__(text, **kwargs)
         theme = theme or Theme()
-        self._cursorStyle = _TextCursorStyle()  # kept: setStyle doesn't hold on to it
-        self.setStyle(self._cursorStyle)
         self.setFrame(False)
         t = BUBBLE_BORDER
-        # 2px at the sides, and 1px more below than above, puts the text on
-        # the art-pixel grid, centred in the bubble's face as drawn.
-        self.setStyleSheet("QLineEdit { background: transparent; border: none; padding: 2px 2px 3px 2px; }")
-        self.setTextMargins(t + 2, t, t + 2, t)
+        self.setStyleSheet("QLineEdit { background: transparent; border: none; padding: 1px; }")
+        self.setTextMargins(t, t, t, t)
 
     def paintEvent(self, event):
         painter = QPainter(self)
         paintBubble(painter, self.rect())
         painter.end()
         super().paintEvent(event)
+
+
+class _ClearButtonStyle(QProxyStyle):
+    """The system's style, with KeyField's clear button at half the size it
+    has for the system's own text fields."""
+
+    def pixelMetric(self, metric, option=None, widget=None):
+        value = super().pixelMetric(metric, option, widget)
+        return value // 2 if metric in (QStyle.PM_LineEditIconSize, QStyle.PM_LineEditIconMargin) else value
 
 
 class KeyField(QKeySequenceEdit):
@@ -612,10 +609,12 @@ class KeyField(QKeySequenceEdit):
         super().__init__(sequence or QKeySequence(), **kwargs)
         theme = theme or Theme()
         self.setMaximumSequenceLength(1)
+        self._clearButtonStyle = _ClearButtonStyle()  # kept: setStyle doesn't hold on to it
+        self.findChild(QLineEdit).setStyle(self._clearButtonStyle)
         self.setClearButtonEnabled(True)
         self.setFixedSize(self.WIDTH, BubbleButton.HEIGHT)
         t = BUBBLE_BORDER
-        self.setContentsMargins(t + 2, t, t, t)
+        self.setContentsMargins(t + 1, t, t, t)
         self.setStyleSheet(f"QLineEdit {{ background: transparent; border: none; color: {theme.ink}; }}")
 
     def paintEvent(self, event):
@@ -640,10 +639,7 @@ class NumberField(BubbleLineEdit):
         self._decimals = decimals
         self._value = minimum
         self.setFixedSize(width, BubbleButton.HEIGHT)
-        # Left-aligned, and 1px more margin on the right: a number too long to
-        # fit is scrolled 1px extra, for the cursor, and the odd width makes
-        # up for it, so it's cut off between art pixels rather than in one.
-        self.setTextMargins(BUBBLE_BORDER, BUBBLE_BORDER, BUBBLE_BORDER + 1, BUBBLE_BORDER)
+        self.setTextMargins(BUBBLE_BORDER // 2, BUBBLE_BORDER, BUBBLE_BORDER // 2, BUBBLE_BORDER)
         validator = QDoubleValidator(minimum, maximum, decimals, self)
         validator.setNotation(QDoubleValidator.StandardNotation)
         self.setValidator(validator)
@@ -732,7 +728,8 @@ class _ViewModeButton(QPushButton):
         self.setFixedHeight(sprite("controls/view_tab_active", STANDARD_SCALE).height())
         self.setStyleSheet(
             # The text sits high in the tab, as drawn (art rows 2-6 of 12).
-            f"QPushButton {{ background: transparent; border: none; color: {theme.ink}; padding: 0 8px 6px 10px; }}"
+            f"QPushButton {{ background: transparent; border: none; color: {theme.ink};"
+            " text-align: left; padding: 0 3px 3px 6px; }"
         )
 
     def setActive(self, active: bool):
@@ -845,8 +842,8 @@ class Tab(Panel):
         self._onSelect = onSelect
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(8, 2, 2, 0)
-        layout.setSpacing(4)
+        layout.setContentsMargins(4, 1, 1, 0)
+        layout.setSpacing(2)
         self.labelText = Text(label)
         self._dirtyMark = Text("")
         for text in (self.labelText, self._dirtyMark):
@@ -931,7 +928,7 @@ class TabBar(Panel):
             delta = event.angleDelta()
             step = delta.y() if delta.y() else delta.x()
             bar = self._scroll.horizontalScrollBar()
-            bar.setValue(bar.value() - step)
+            bar.setValue(bar.value() - step // 2)
             return True
         return False
 
@@ -1000,7 +997,7 @@ class TabBar(Panel):
 
 # -- Options-schema-driven controls -----------------------------------------
 
-def row(*widgets, spacing: int = 4) -> QWidget:
+def row(*widgets, spacing: int = 2) -> QWidget:
     """`widgets` side by side. A None among them is a stretch: whatever
     follows it is pushed to the right end of the row's width."""
     container = QWidget()
