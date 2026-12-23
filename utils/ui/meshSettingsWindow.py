@@ -8,8 +8,8 @@ CELL_STEP = 1.0  # mm
 
 
 def cellSizeFields(onWidth, onHeight, theme: Theme):
-    """The "[w] Width X [h] Height" cell size row (mm), in Mesh Settings
-    and Export: returns (row, widthField, heightField)."""
+    """The "[w] Width X [h] Height" cell size row (mm) in the export
+    window: returns (row, widthField, heightField)."""
     widthField, heightField = (
         NumberField(onChange=onChange, step=CELL_STEP, minimum=CELL_STEP, decimals=1, theme=theme)
         for onChange in (onWidth, onHeight)
@@ -23,7 +23,7 @@ class MeshSettingsWindow(PopupWindow):
     """The Mesh Settings popup (Mesh > Mesh Settings...): Solid, Single
     Object and its Etch Color Borders, base
     margin (cells), the export-only cellWidth/cellHeight (mm), and the
-    structural geometry (tubeMargin/wallThickness/bulgeSize - fractions of
+    structural geometry (tubeMargin/wallThickness/bulgeSize - percent of
     a cell, see Mesh/pixelComponents.py) - see CanvasController's table in
     ARCHITECTURE.md for why cellWidth/cellHeight don't touch the mesh
     itself, unlike everything else here. The drawn popup only has the first
@@ -41,9 +41,9 @@ class MeshSettingsWindow(PopupWindow):
     field's mouse wheel would push one undo snapshot per notch."""
 
     # tubeMargin/wallThickness/bulgeSize are fractions of one grid cell
-    # (world units, not mm - see Mesh.tubeMargin and friends), so they
-    # need a much finer step than the millimeter-scale cell size fields.
-    GEOMETRY_STEP = 0.01
+    # (world units, not mm - see Mesh.tubeMargin and friends), shown and
+    # typed here as percentages of one.
+    GEOMETRY_STEP = 1
 
     DEBOUNCE_MS = 200
     OPEN_WIDTH = 200 * STANDARD_SCALE  # the content alone needs less
@@ -67,7 +67,7 @@ class MeshSettingsWindow(PopupWindow):
 
         self._marginField = NumberField(onChange=self._setMargin, width=self.FIELD_WIDTH, theme=theme)
         # A row with one field puts it at the right edge, so those fields line up.
-        self.body.addWidget(labelled("Base Margin", self._marginField, theme=theme, alignRight=True))
+        self.body.addWidget(labelled("Base Margin (Cells)", self._marginField, theme=theme, alignRight=True))
 
         # Width and height each get a row of their own under the heading,
         # their fields right-aligned with the rest.
@@ -77,14 +77,14 @@ class MeshSettingsWindow(PopupWindow):
                         theme=theme)
             for onChange in (self._setCellWidth, self._setCellHeight)
         )
-        self.body.addWidget(labelled("Width", self._widthField, theme=theme, alignRight=True))
-        self.body.addWidget(labelled("Height", self._heightField, theme=theme, alignRight=True))
+        self.body.addWidget(labelled("Cell Width", self._widthField, theme=theme, alignRight=True))
+        self.body.addWidget(labelled("Cell Height", self._heightField, theme=theme, alignRight=True))
 
         self._geometryFields = {}
-        for label, key in (("Tube Margin", "tubeMargin"), ("Wall Thickness", "wallThickness"),
-                           ("Bulge Size", "bulgeSize")):
+        for label, key in (("Tube Margin (%)", "tubeMargin"), ("Wall Thickness (%)", "wallThickness"),
+                           ("Bulge Size (%)", "bulgeSize")):
             field = NumberField(onChange=lambda value, k=key: self._setGeometry(k, value),
-                                step=self.GEOMETRY_STEP, decimals=4, width=self.FIELD_WIDTH, theme=theme)
+                                step=self.GEOMETRY_STEP, maximum=100, decimals=2, width=self.FIELD_WIDTH, theme=theme)
             self._geometryFields[key] = field
             self.body.addWidget(labelled(label, field, theme=theme, alignRight=True))
         self.body.addStretch(1)
@@ -128,7 +128,8 @@ class MeshSettingsWindow(PopupWindow):
         self._edit("cellHeight", "setCellHeight", value)
 
     def _setGeometry(self, key, value):
-        self._edit(key, "set" + key[0].upper() + key[1:], value)
+        # Shown as a percentage of a cell, kept as a fraction of one.
+        self._edit(key, "set" + key[0].upper() + key[1:], round(value / 100, 6))
 
     # -- binding to whichever project is currently active ----------------
 
@@ -181,7 +182,7 @@ class MeshSettingsWindow(PopupWindow):
             (self._marginField, settings.baseMargin),
             (self._widthField, settings.cellWidth),
             (self._heightField, settings.cellHeight),
-            *((self._geometryFields[key], getattr(settings, key)) for key in self._geometryFields),
+            *((self._geometryFields[key], round(getattr(settings, key) * 100, 4)) for key in self._geometryFields),
         ):
             if not field.hasFocus():
                 field.setValue(value)

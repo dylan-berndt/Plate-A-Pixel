@@ -39,7 +39,7 @@ def test_typed_values_reach_the_project_once_the_debounce_fires(window, appContr
     settings = appController.activeController.project.viewSettings
     _type(window._marginField, "4")
     _type(window._widthField, "12.5")
-    _type(window._geometryFields["bulgeSize"], "0.3")
+    _type(window._geometryFields["bulgeSize"], "30")
     window._debouncer.flush()
     assert settings.baseMargin == 4
     assert settings.cellWidth == 12.5
@@ -118,8 +118,24 @@ def test_the_window_opens_wider_than_its_content_needs(appController):
         QApplication.setFont(font)
 
 
-def test_geometry_takes_four_decimals(window, appController):
-    _type(window._geometryFields["tubeMargin"], "0.1234")
+def test_geometry_is_a_percentage_from_0_to_100(window, appController):
+    settings = appController.activeController.project.viewSettings
+    field = window._geometryFields["tubeMargin"]
+    assert field.text() == f"{settings.tubeMargin * 100:g}" == "12"
+    _type(field, "12.34")
     window._debouncer.flush()
-    assert appController.activeController.project.viewSettings.tubeMargin == pytest.approx(0.1234)
-    assert window._geometryFields["tubeMargin"].text() == "0.1234"
+    assert settings.tubeMargin == pytest.approx(0.1234)
+    window._refresh()
+    assert field.text() == "12.34"
+    _type(field, "250")
+    window._debouncer.flush()
+    assert settings.tubeMargin == 1.0 and field.text() == "100"
+
+
+def test_leaving_a_percentage_as_it_was_changes_nothing(window, appController):
+    controller = appController.activeController
+    before = controller.canUndo
+    for field in window._geometryFields.values():
+        field.editingFinished.emit()
+    window._debouncer.flush()
+    assert controller.canUndo == before
