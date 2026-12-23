@@ -84,7 +84,7 @@ class MeshSettingsWindow(PopupWindow):
         for label, key in (("Tube Margin", "tubeMargin"), ("Wall Thickness", "wallThickness"),
                            ("Bulge Size", "bulgeSize")):
             field = NumberField(onChange=lambda value, k=key: self._setGeometry(k, value),
-                                step=self.GEOMETRY_STEP, decimals=2, width=self.FIELD_WIDTH, theme=theme)
+                                step=self.GEOMETRY_STEP, decimals=4, width=self.FIELD_WIDTH, theme=theme)
             self._geometryFields[key] = field
             self.body.addWidget(labelled(label, field, theme=theme, alignRight=True))
         self.body.addStretch(1)

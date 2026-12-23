@@ -116,3 +116,10 @@ def test_the_window_opens_wider_than_its_content_needs(appController):
         window.close()
     finally:
         QApplication.setFont(font)
+
+
+def test_geometry_takes_four_decimals(window, appController):
+    _type(window._geometryFields["tubeMargin"], "0.1234")
+    window._debouncer.flush()
+    assert appController.activeController.project.viewSettings.tubeMargin == pytest.approx(0.1234)
+    assert window._geometryFields["tubeMargin"].text() == "0.1234"
