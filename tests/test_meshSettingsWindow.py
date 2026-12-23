@@ -100,3 +100,9 @@ def test_single_object_and_etching_are_project_settings(window, appController):
 
 def test_every_field_is_the_same_size(window):
     assert len({(field.width(), field.height()) for field in window._fields()}) == 1
+
+
+def test_the_window_opens_wider_than_its_content_needs(window):
+    window.show()
+    assert window.width() == MeshSettingsWindow.OPEN_WIDTH > window.minimumWidth()
+    window.close()
