@@ -45,8 +45,8 @@ def test_export_mesh_objs_writes_one_file_per_color_with_all_its_pieces(tmp_path
     canvas = Canvas(img, scale=1)
     canvas.layers[:] = -1
     canvas.layers[0, 0] = 3
-    canvas.layers[1, 1] = 3       # same color/height, diagonal, disconnected from the above pair for this test
-    canvas.layers[0, 2] = 3       # a separate red pixel
+    canvas.layers[2, 0] = 3       # same color/height, not touching it: separate pieces
+    canvas.layers[0, 2] = 3
 
     mesh = Mesh()
     mesh.canvas = canvas

@@ -106,30 +106,43 @@ def test_different_height_neighbors_never_fuse_even_when_connected(two_color_can
     assert redVerts[:, 0].min() == pytest.approx(4.0 - BULGE_SIZE, abs=1e-5)
 
 
-def test_diagonal_same_height_pixels_no_longer_bulge_once_the_base_fills_their_flanks(two_color_canvas):
-    # This used to bulge into one component (the diagonal-connectivity
-    # rule requires both flanking cells to be genuinely clear) - now that
-    # the base plate always fills empty cells (see Mesh._calculateMesh),
-    # those flanks are occupied instead, so the two pixels stay separate
-    # and each interlocks with the base on its own.
+def _bluePieces(canvas):
+    mesh = Mesh()
+    mesh.canvas = canvas
+    mesh._calculateMesh()
+    return mesh.meshes[canvas.map[0, 0]]
+
+
+def test_diagonal_pixels_are_one_piece_with_nothing_as_high_beside_them(two_color_canvas):
+    from utils.data.pixelComponents import _toTrimesh
     two_color_canvas.layers[0, 0] = 3
     two_color_canvas.layers[1, 1] = 3  # diagonal from (0, 0), same color/height
+    pieces = _bluePieces(two_color_canvas)  # base plate beside them, at height 1
+    assert len(pieces) == 1
+    joined = _toTrimesh(pieces[0])
+    assert joined.is_volume and joined.body_count == 1
 
-    mesh = Mesh()
-    mesh.canvas = two_color_canvas
-    mesh._calculateMesh()
+    two_color_canvas.layers[0, 1] = 2  # another height beside them, lower or higher: still one
+    assert sum(_heightOf(piece) == 3 for piece in _bluePieces(two_color_canvas)) == 1
+    two_color_canvas.layers[0, 1] = 5
+    assert sum(_heightOf(piece) == 3 for piece in _bluePieces(two_color_canvas)) == 1
 
-    blueIndex = two_color_canvas.map[0, 0]
-    assert len(mesh.meshes[blueIndex]) == 2
+
+def _heightOf(piece):
+    return round(float(np.asarray(piece)[:, 1].max()))
+
+
+def test_diagonal_pixels_stay_apart_with_the_same_height_beside_them(two_color_canvas):
+    two_color_canvas.layers[0, 0] = 3
+    two_color_canvas.layers[1, 1] = 3
+    two_color_canvas.layers[0, 1] = 3
+    two_color_canvas.map[0, 1] = 1 - two_color_canvas.map[0, 0]  # whatever its color
+    assert len(_bluePieces(two_color_canvas)) == 2
 
 
 def test_fully_packed_checkerboard_has_no_bulge_connectivity():
-    # A 2x2 checkerboard where every side of every pixel has *some* pixel
-    # next to it (just possibly a different color) - bulging only ever
-    # happens on a genuinely clear side, so nothing bulges here and neither
-    # diagonal pair connects. (A dedicated connector for this case, keyed
-    # off palette order per the corrected spec, isn't implemented yet -
-    # see the write-up.)
+    # A 2x2 checkerboard, all one height: each diagonal pair has the other
+    # color at its own height beside it, so neither connects.
     img = np.zeros((2, 2, 3), dtype=np.uint8)
     img[0, 0] = (30, 30, 200)
     img[1, 1] = (30, 30, 200)

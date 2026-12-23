@@ -93,9 +93,10 @@ when to redraw. It never calls into `utils/data/` directly.
   of the two crossing edges continues the loop?), so that group falls back
   to tracing a finer coordinate-compressed coverage grid instead (see
   `_capCoverageFine`/`_tubeCoverageFine` in `pixelComponents.py`), where the
-  overlap shows up as real covered area rather than one ambiguous point;
-  real usage essentially never hits it, since the base plate already
-  occupies both of a diagonal pair's flanking cells.
+  overlap shows up as real covered area rather than one ambiguous point.
+  Same-color, same-height diagonal pixels are one piece like that unless a
+  cell beside their shared corner is the same height as well
+  (`diagonalPairs`).
 
   `componentTrianglesFast` is a second, deliberately non-watertight
   pipeline used only for the live viewport (see `fastPreview` below) - it

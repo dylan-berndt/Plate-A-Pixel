@@ -153,9 +153,10 @@ class PixelPlanner:
         """The two diagonal neighbor pairs (y, x) owns (SE and NE, so every
         pair in the grid is visited from exactly one side), each with
         whether they're connected. A diagonal pair is only connected when
-        it's the same color and height *and* both of the orthogonal cells
-        between them are empty - that's exactly when both pixels' bulges
-        reach into the shared corner and physically overlap."""
+        it's the same color and height *and* neither of the orthogonal
+        cells between them is that height too, whatever its color - both
+        pixels then bulge into those cells and overlap at the corner, so
+        they're one piece."""
         for neighbor, flank1, flank2 in (
             ((y + 1, x + 1), (y, x + 1), (y + 1, x)),
             ((y - 1, x + 1), (y, x + 1), (y - 1, x)),
@@ -164,8 +165,10 @@ class PixelPlanner:
                 continue
             connected = (
                 self.sameColorHeight((y, x), neighbor)
-                and self.isEmpty(flank1)
-                and self.isEmpty(flank2)
+                and not any(
+                    not self.isEmpty(flank) and self.canvas.layers[flank] == self.canvas.layers[y, x]
+                    for flank in (flank1, flank2)
+                )
             )
             yield neighbor, connected
 
@@ -284,9 +287,8 @@ def diagonalPairs(map_, layers):
         nColor = _shifted(map_, dy, 1, 0)
         nOccupied = nHeight >= 1
         sameColorHeight = nOccupied & (nColor == map_) & (nHeight == layers)
-        eastEmpty = _shifted(layers, 0, 1, -1) < 1
-        flankEmpty = _shifted(layers, flankDy, 0, -1) < 1
-        connected = occupied & sameColorHeight & eastEmpty & flankEmpty
+        flanksClear = (_shifted(layers, 0, 1, -1) != layers) & (_shifted(layers, flankDy, 0, -1) != layers)
+        connected = occupied & sameColorHeight & flanksClear
         ys, xs = np.nonzero(connected)
         for y, x in zip(ys.tolist(), xs.tolist()):
             pairs.append(((y, x), (y + dy, x + 1)))
