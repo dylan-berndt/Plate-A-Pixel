@@ -54,7 +54,10 @@ def test_single_object_exports_one_obj_without_needing_color_names(tmp_path, mon
     dialog._parentDir = str(tmp_path)
     dialog._refreshValidation()
     assert not dialog._exportButton.isEnabled()  # one file per color: they need names
+    assert dialog._etchToggle.isHidden()  # nothing to etch in separate parts
     dialog._singleObjectToggle.setChecked(True)
+    assert not dialog._etchToggle.isHidden()
+    dialog._etchToggle.setChecked(True)
     assert dialog._exportButton.isEnabled()
     dialog._doExport()
     assert sorted(p.name for p in (tmp_path / "sprite").iterdir()) == ["materials.mtl", "sprite.obj"]

@@ -10,7 +10,8 @@ plate fills every empty cell, so with it the result is always one connected
 body; exported without it, parts that don't touch stay separate bodies.
 
 Everything is axis-aligned, so the solid is a grid of filled/empty boxes
-(each pixel cut into a few strips, each height layer one box tall). That
+(each pixel cut into a few strips, each height layer one box tall, or two
+with the groove etched between colors - see _etched). That
 makes "is this manifold?" an exact question about the 8 boxes around each
 grid vertex, with no floating point tolerance in it - see _fillPinches."""
 
@@ -18,12 +19,17 @@ from itertools import combinations
 
 import manifold3d
 import numpy as np
+from scipy import ndimage
 
 # The strip a pinch point is filled with when there is no bulge to share its
 # width with, as a fraction of a cell.
 MIN_STRIP = 0.05
 # Past this, bulges from either side of a one-pixel gap would meet and seal it.
 MAX_BULGE = 0.45
+# The groove etched along a border between colors: its full width as a
+# fraction of a cell, and its depth as a fraction of a height layer.
+ETCH_WIDTH = 0.1
+ETCH_DEPTH = 0.1
 MIN_WALL = 0.01  # a hollow pixel always keeps some wall
 
 
@@ -74,7 +80,37 @@ def _neighbor(heights, dz, dx):
     return padded[1 + dz:1 + dz + rows, 1 + dx:1 + dx + cols]
 
 
-def _boxGrid(colors, heights, hollow, wallThickness, bulgeSize):
+def _etched(layer, above, colors, heights, level, side, middle):
+    """Which boxes of this level's caps to lower for the groove between
+    colors: those within half its width of a pixel's edge whose mirror image
+    across that edge (or corner) is another color, also topping out here.
+    Colors at different heights have a step between them already."""
+    n = len(middle)
+
+    def mirror(count):
+        cell, k = np.divmod(np.arange(count * n), n)
+        low, high = middle[k] < ETCH_WIDTH / 2, middle[k] > 1 - ETCH_WIDTH / 2
+        across = np.where(low, cell * n - 1, np.where(high, (cell + 1) * n, -1)) + np.where(low, -k, n - 1 - k)
+        here = np.arange(count * n)
+        return np.where((low | high) & (across >= 0) & (across < count * n), across, here)
+
+    rows, cols = heights.shape
+    top = np.where(above < 0, layer, -1)
+    mz, mx = mirror(rows), mirror(cols)
+    etched = np.zeros(layer.shape, dtype=bool)
+    for other in (top[mz], top[:, mx], top[mz][:, mx]):
+        etched |= (other >= 0) & (other != top)
+    # Where the bulges of two colors run into each other in an inside
+    # corner, the border is in the little square they share.
+    for dz in (-1, 1):
+        for dx in (-1, 1):
+            shared = ((heights < level) & (_neighbor(heights, dz, 0) == level) & (_neighbor(heights, 0, dx) == level)
+                      & (_neighbor(colors, dz, 0) != _neighbor(colors, 0, dx)))
+            etched |= np.kron(shared, np.outer(side == dz, side == dx))
+    return etched & (top >= 0)
+
+
+def _boxGrid(colors, heights, hollow, wallThickness, bulgeSize, etch=False):
     """(owner, xs, ys, zs): owner[y, z, x] is the color of each box, -1 if
     empty, between those grid lines. Has an empty box layer above and below."""
     bulge = min(max(bulgeSize, 0.0), MAX_BULGE)
@@ -82,6 +118,8 @@ def _boxGrid(colors, heights, hollow, wallThickness, bulgeSize):
     wall = max(wallThickness, MIN_WALL)
     hollow = hollow and wall < 0.5
     cuts = {0.0, strip, 1 - strip} | ({wall, 1 - wall} if hollow else set())
+    if etch:
+        cuts |= {ETCH_WIDTH / 2, 1 - ETCH_WIDTH / 2}
     cuts = np.array(sorted({round(cut, 9) for cut in cuts}))
     n = len(cuts)
     middle = (cuts + np.append(cuts[1:], 1.0)) / 2
@@ -118,17 +156,27 @@ def _boxGrid(colors, heights, hollow, wallThickness, bulgeSize):
                     layer[boxes] = fine(_neighbor(colors, dz, dx))[boxes]
         owner[level] = layer
 
+    ys = np.arange(-1.0, top + 2)
+    if etch:
+        # Each level in two: its body, and the thin top the groove is cut in.
+        split = [owner[0]]
+        for level in range(1, top + 1):
+            groove = _etched(owner[level], owner[level + 1], colors, heights, level, side, middle)
+            split += [owner[level], np.where(groove, -1, owner[level])]
+        owner = np.stack([*split, owner[-1]])
+        ys = np.sort(np.append(ys, np.arange(1, top + 1) - ETCH_DEPTH))
+
     lines = lambda count: np.append((np.arange(count)[:, None] - 1 + cuts).ravel(), count - 1.0)
-    return owner, lines(cols), np.arange(-1.0, top + 2), lines(rows)
+    return owner, lines(cols), ys, lines(rows)
 
 
-def _fillPinches(owner, xs, zs):
+def _fillPinches(owner, xs, ys, zs):
     """Fills, in place, the smallest boxes that make every grid vertex
     manifold: wherever two parts would touch only along an edge or at a
     corner (diagonal pixels, mostly), they get joined by a little real
     material instead. Filling one can make another, so this repeats until
     there are none; it only ever adds, so it always ends."""
-    widths, depths = np.diff(xs), np.diff(zs)
+    widths, tall, depths = np.diff(xs), np.diff(ys), np.diff(zs)
     levels = owner.shape[0]
     while True:
         solid = owner >= 0
@@ -146,10 +194,27 @@ def _fillPinches(owner, xs, zs):
                 continue  # an earlier fill in this pass already settled it
             # Never in the empty layers above and below the model.
             allowed = [added for added in _FILLS[now] if all(0 < boxes[i][0] < levels - 1 for i in added)]
-            area = lambda added: sum(depths[boxes[i][1]] * widths[boxes[i][2]] for i in added)
-            for i in min(allowed, key=area):
+            volume = lambda added: sum(
+                tall[boxes[i][0]] * depths[boxes[i][1]] * widths[boxes[i][2]] for i in added)
+            for i in min(allowed, key=volume):
                 beside = [boxes[i ^ bit] for bit in (1, 2, 4)] + boxes
                 owner[boxes[i]] = next(owner[box] for box in beside if owner[box] >= 0)
+
+
+def _fillPockets(owner):
+    """Fills, in place, any air sealed inside the solid, which would be a
+    second, inner surface. Rare: it takes pinches being filled around a
+    narrow gap. Once there are no pinches this can't make a new one."""
+    regions, count = ndimage.label(owner < 0)
+    if count <= 1:
+        return
+    for region, box in enumerate(ndimage.find_objects(regions), start=1):
+        if region == regions[0, 0, 0]:
+            continue
+        pocket = regions[box] == region
+        # The box before its first one is solid; it takes that one's color.
+        y, z, x = np.argwhere(regions == region)[0]
+        owner[box][pocket] = owner[y, z, x - 1]
 
 
 # -- its surface -------------------------------------------------------------------
@@ -258,13 +323,15 @@ def _sound(corners, faces, lines):
     return nonManifoldEdges(faces) == 0 and not _flat(_place(corners, lines), faces).any()
 
 
-def fusedMesh(colors, heights, hollow, wallThickness, bulgeSize):
+def fusedMesh(colors, heights, hollow, wallThickness, bulgeSize, etch=False):
     """(vertices, faces, faceColors) of the whole model as one manifold
     solid. `colors`/`heights` are the grid with the base plate filled in
     (see mesh.baseFilledGrid), or 0 high wherever nothing is wanted; vertices are in grid units like every other
-    mesh here, each one shared by all the faces that meet there."""
-    owner, xs, ys, zs = _boxGrid(colors, heights, hollow, wallThickness, bulgeSize)
-    _fillPinches(owner, xs, zs)
+    mesh here, each one shared by all the faces that meet there. `etch` cuts a shallow
+    groove along the borders between colors at the same height."""
+    owner, xs, ys, zs = _boxGrid(colors, heights, hollow, wallThickness, bulgeSize, etch)
+    _fillPinches(owner, xs, ys, zs)
+    _fillPockets(owner)
     lines = (xs, ys, zs)
     exact = _surface(owner)
     simple = _simplified(*exact, lines)

@@ -147,7 +147,7 @@ def exportMeshObjs(mesh, outputDir, cellWidth=MM_PER_UNIT, cellHeight=MM_PER_UNI
     return paths
 
 
-def exportFusedObj(canvas, viewSettings, path, includeBase=True):
+def exportFusedObj(canvas, viewSettings, path, includeBase=True, etch=False):
     """Write the whole model to `path` as one object: a single manifold
     solid with every vertex shared (see fusedSolid.py), rather than
     exportMeshObjs's separate part per color. Each face still uses its
@@ -156,6 +156,8 @@ def exportFusedObj(canvas, viewSettings, path, includeBase=True):
 
     Colors only name materials here, not files, so an unnamed or repeated
     name is fine.
+
+    `etch` cuts a shallow groove along the borders between colors.
 
     Without `includeBase` the base plate's cells are left empty. It's what
     joins parts of the picture that don't touch each other, so those then
@@ -168,7 +170,7 @@ def exportFusedObj(canvas, viewSettings, path, includeBase=True):
         if not heights.any():
             raise ValueError(NOTHING_WITHOUT_BASE)
     vertices, faces, faceColors = fusedMesh(
-        colors, heights, viewSettings.hollow, viewSettings.wallThickness, viewSettings.bulgeSize,
+        colors, heights, viewSettings.hollow, viewSettings.wallThickness, viewSettings.bulgeSize, etch,
     )
     cellWidth, cellHeight = viewSettings.cellWidth, viewSettings.cellHeight
 

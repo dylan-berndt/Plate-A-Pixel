@@ -145,6 +145,8 @@ when to redraw. It never calls into `utils/data/` directly.
     parts would meet only along an edge or at a corner; and takes the
     surface of that, so every edge has exactly two faces. Faces keep their
     colors as materials. It raises rather than write a non-manifold file.
+    With `etch`, a shallow groove (`ETCH_WIDTH`/`ETCH_DEPTH`) is left out of
+    the boxes along every border between two colors at the same height.
   - Both take `includeBase` (default on). Without the base plate, parts of
     the picture that don't touch come out as separate bodies.
 - **`classifyColor`/`autoNamesForUnnamed`** (`colorNaming.py`) — the

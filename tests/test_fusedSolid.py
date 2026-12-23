@@ -150,3 +150,42 @@ def test_a_model_that_is_all_base_has_nothing_to_export_without_it(tmp_path):
     canvas.layers[:] = -1
     with pytest.raises(ValueError, match="nothing to export"):
         Project(canvas).exportObjs(str(tmp_path / "parts"), includeBase=False)
+
+
+@pytest.mark.parametrize("hollow", [False, True])
+@pytest.mark.parametrize("bulge", [0.0, 0.03, 0.05, 0.1, 0.3, 2.0])
+def test_etched_models_are_manifold(hollow, bulge):
+    rng = np.random.default_rng(5)
+    for _ in range(12):
+        shape = tuple(rng.integers(2, 9, 2))
+        colors, heights = rng.integers(0, 3, shape), rng.integers(1, 4, shape)
+        _assertOneManifoldBody(*fusedMesh(colors, heights, hollow, 0.1, bulge, etch=True)[:2])
+        heights[rng.random(shape) < 0.3] = 0
+        heights[0, 0] = 2
+        _assertOneManifoldBody(*fusedMesh(colors, heights, hollow, 0.1, bulge, etch=True)[:2], bodies=None)
+
+
+def _etchedVolume(colors, heights, bulge=0.0):
+    """How much etching takes away."""
+    args = (np.array(colors), np.array(heights), False, 0.1, bulge)
+    plain, etched = (_assertOneManifoldBody(*fusedMesh(*args, etch=etch)[:2]).volume for etch in (False, True))
+    return plain - etched
+
+
+def test_etching_cuts_one_groove_along_a_border_between_colors():
+    groove = fusedSolid.ETCH_WIDTH * fusedSolid.ETCH_DEPTH
+    assert _etchedVolume([[0, 1], [0, 1]], [[2, 2], [2, 2]]) == pytest.approx(2 * groove)
+    # ...right out through the bulged rim at both ends of it.
+    assert _etchedVolume([[0, 1], [0, 1]], [[2, 2], [2, 2]], bulge=0.1) == pytest.approx(2.2 * groove)
+
+
+def test_etching_leaves_one_color_and_height_steps_alone():
+    assert _etchedVolume([[0, 0], [0, 0]], [[2, 2], [2, 2]], bulge=0.1) == pytest.approx(0)
+    assert _etchedVolume([[0, 1]], [[2, 3]], bulge=0.1) == pytest.approx(0)
+
+
+def test_a_groove_keeps_its_width_around_a_corner():
+    width, depth = fusedSolid.ETCH_WIDTH, fusedSolid.ETCH_DEPTH
+    # Around the one differing pixel: two arms, and the square where they meet.
+    arms = 2 * (1 - width / 2) * width + width ** 2
+    assert _etchedVolume([[0, 0], [0, 1]], [[1, 1], [1, 1]]) == pytest.approx(arms * depth)

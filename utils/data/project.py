@@ -110,13 +110,14 @@ class Project:
             includeBase=includeBase,
         )
 
-    def exportSingleObj(self, outputDir, includeBase=True):
+    def exportSingleObj(self, outputDir, includeBase=True, etch=False):
         """Writes the whole model as one fused, manifold object, named
-        after the folder: "{outputDir}/{folder name}.obj"."""
+        after the folder: "{outputDir}/{folder name}.obj". `etch` cuts a
+        groove along the borders between colors."""
         self._syncMeshSettings()
         name = os.path.basename(os.path.normpath(outputDir))
         path = os.path.join(outputDir, f"{name}.obj")
-        return exportFusedObj(self.canvas, self.viewSettings, path, includeBase=includeBase)
+        return exportFusedObj(self.canvas, self.viewSettings, path, includeBase=includeBase, etch=etch)
 
     def save(self, filePath):
         """Writes this project to a single *.pap file: a zip bundle of the

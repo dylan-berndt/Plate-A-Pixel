@@ -44,7 +44,8 @@ class ExportDialog(PopupWindow):
     and every check export needs: every color named, no two colors sharing
     a name (export writes one file per part into one folder, so they would
     collide). "Single Object" writes the whole model as one fused solid
-    instead (Project.exportSingleObj), where names don't matter. "Include
+    instead (Project.exportSingleObj), where names don't matter, and
+    which "Etch Color Borders" can cut a groove between colors in. "Include
     Base" leaves the base plate out of either kind of export, and out of the
     preview, when unticked. Modal: main.py exec()s it.
 
@@ -98,6 +99,11 @@ class ExportDialog(PopupWindow):
         # Off: one file per color, printed separately and slotted together.
         self._singleObjectToggle = TickToggle("Single Object", onToggle=self._refreshValidation, theme=theme)
         form.addWidget(self._singleObjectToggle, 0, Qt.AlignLeft)
+        # Only a single object has borders to etch; separate parts have real gaps.
+        self._etchToggle = TickToggle("Etch Color Borders", theme=theme)
+        self._etchToggle.hide()
+        self._singleObjectToggle.toggled.connect(self._etchToggle.setVisible)
+        form.addWidget(self._etchToggle, 0, Qt.AlignLeft)
         self._includeBaseToggle = TickToggle("Include Base", checked=True, onToggle=self._preview.setShowBase, theme=theme)
         form.addWidget(self._includeBaseToggle, 0, Qt.AlignLeft)
 
@@ -189,8 +195,11 @@ class ExportDialog(PopupWindow):
         outputDir = self._destinationPath()
         try:
             project = self._pc.project
-            export = project.exportSingleObj if self._singleObjectToggle.isChecked() else project.exportObjs
-            paths = export(outputDir, includeBase=self._includeBaseToggle.isChecked())
+            includeBase = self._includeBaseToggle.isChecked()
+            if self._singleObjectToggle.isChecked():
+                paths = project.exportSingleObj(outputDir, includeBase=includeBase, etch=self._etchToggle.isChecked())
+            else:
+                paths = project.exportObjs(outputDir, includeBase=includeBase)
         except Exception as error:
             MessageWindow.ask(self, "Export Failed", str(error), theme=self._theme)
             return
