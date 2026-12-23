@@ -78,7 +78,7 @@ class MenuBar(QMenuBar):
         self.setStyleSheet(f"""
             QMenuBar {{ background: {theme.clay950}; color: {theme.paper}; padding: 0; spacing: 0; }}
             QMenuBar::item {{ background: transparent; padding: 2px {self.PADDING_RIGHT}px 0 {EDGE_INSET}px; }}
-            QMenuBar::item:selected {{ background: rgba(255, 255, 255, 0.12); }}
+            QMenuBar::item:selected {{ background: transparent; }}
         """)
 
         fileMenu = ThemedMenu("File", theme, self)
@@ -141,8 +141,19 @@ class MenuBar(QMenuBar):
 
     def paintEvent(self, event):
         super().paintEvent(event)
-        # The drawn "|" between menu names.
+        if not event.rect().contains(self.rect()):
+            # Qt repaints just the item, which stops a row short of the bar.
+            self.update()
         painter = QPainter(self)
+        # The glow on the name under the pointer: the same bit of room either
+        # side of it, not the whole item, which runs on past the "|". Over the
+        # names, which being white don't show it.
+        active = self.activeAction()
+        if active is not None:
+            rect = self.actionGeometry(active)
+            width = rect.width() - self.PADDING_RIGHT - STANDARD_SCALE + EDGE_INSET  # less the last letter's gap
+            painter.fillRect(rect.x(), 0, width, self.height(), QColor(255, 255, 255, 31))
+        # The drawn "|" between menu names.
         for action in self.actions()[:-1]:
             rect = self.actionGeometry(action)
             painter.fillRect(
