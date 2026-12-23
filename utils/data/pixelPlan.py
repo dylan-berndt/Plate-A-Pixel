@@ -53,6 +53,10 @@ _OPPOSITE_FACE = {
 }
 
 
+# A pixel's four corners, as the (dy, dx) of the pixel diagonally across.
+_CORNERS = [(-1, -1), (-1, 1), (1, -1), (1, 1)]
+
+
 @dataclass
 class PixelPlan:
     """What a single occupied grid cell needs, in grid/height terms only -
@@ -68,6 +72,10 @@ class PixelPlan:
     height: int
     fused: set = field(default_factory=set)
     bulged: set = field(default_factory=set)
+    # The corners, as (dy, dx), where both sides are flush but the pixel
+    # diagonally across is another height. The walls either side of that
+    # corner are inset from it, so the tube's corner has to be as well.
+    insetCorners: set = field(default_factory=set)
 
     @property
     def position(self):
@@ -134,6 +142,11 @@ class PixelPlanner:
             # Same height, different color: a plain wall - stays flush
             # against the matching neighbor, no bulge.
 
+        for dy, dx in _CORNERS:
+            sides = {Face.SOUTH if dy > 0 else Face.NORTH, Face.EAST if dx > 0 else Face.WEST}
+            pos = (y + dy, x + dx)
+            if not sides & result.bulged and (self.isEmpty(pos) or self.canvas.layers[pos] != height):
+                result.insetCorners.add((dy, dx))
         return result
 
     def diagonalConnections(self, y, x):
@@ -184,6 +197,9 @@ def _codeToFaceSets():
 
 _FUSED_SETS = _codeToFaceSets()
 _BULGED_SETS = _codeToFaceSets()
+_CORNER_SETS = [
+    frozenset(corner for i, corner in enumerate(_CORNERS) if code >> i & 1) for code in range(1 << len(_CORNERS))
+]
 
 
 def planGrid(map_, layers):
@@ -210,19 +226,27 @@ def planGrid(map_, layers):
         fusedCode |= np.where(fusedFace, bit, 0).astype(np.uint8)
         bulgedCode |= np.where(bulgedFace, bit, 0).astype(np.uint8)
 
+    cornerCode = np.zeros(layers.shape, dtype=np.uint8)
+    for i, (dy, dx) in enumerate(_CORNERS):
+        sides = _FACE_BITS[Face.SOUTH if dy > 0 else Face.NORTH] | _FACE_BITS[Face.EAST if dx > 0 else Face.WEST]
+        inset = ((bulgedCode & sides) == 0) & (_shifted(layers, dy, dx, -1) != layers)
+        cornerCode |= np.where(inset, 1 << i, 0).astype(np.uint8)
+
     ys, xs = np.nonzero(occupied)
     heights = layers[ys, xs]
     colors = map_[ys, xs]
     fCodes = fusedCode[ys, xs]
     bCodes = bulgedCode[ys, xs]
+    cCodes = cornerCode[ys, xs]
 
     plans = {}
-    for y, x, color, height, fCode, bCode in zip(
-        ys.tolist(), xs.tolist(), colors.tolist(), heights.tolist(), fCodes.tolist(), bCodes.tolist()
+    for y, x, color, height, fCode, bCode, cCode in zip(
+        ys.tolist(), xs.tolist(), colors.tolist(), heights.tolist(), fCodes.tolist(), bCodes.tolist(),
+        cCodes.tolist(),
     ):
         plans[(y, x)] = PixelPlan(
             y=y, x=x, color=int(color), height=int(height),
-            fused=_FUSED_SETS[fCode], bulged=_BULGED_SETS[bCode],
+            fused=_FUSED_SETS[fCode], bulged=_BULGED_SETS[bCode], insetCorners=_CORNER_SETS[cCode],
         )
     return plans
 

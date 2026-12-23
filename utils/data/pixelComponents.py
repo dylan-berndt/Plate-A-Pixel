@@ -49,6 +49,8 @@ def _fromTrimesh(mesh):
 
 _FACE = {'N': Face.NORTH, 'S': Face.SOUTH, 'E': Face.EAST, 'W': Face.WEST}
 _DIR = {'N': (1, 0), 'S': (-1, 0), 'E': (0, 1), 'W': (0, -1)}
+# Which way (x, z) each raw edge runs - see _rawEndpoints.
+_TRAVEL = {'N': (1, 0), 'E': (0, 1), 'S': (-1, 0), 'W': (0, -1)}
 
 
 def _rawEdges(covered):
@@ -141,14 +143,9 @@ def _signedArea(loop):
 
 def _mergeCollinear(loop):
     """`loop` without the vertices that sit on a straight line between
-    their neighbours. Repeated vertices are dropped first: a tube's
-    inward-offset corner routes through the raw grid corner (see
-    _buildBoundarySolid), and where both sides are flush that adds the
-    same point three times - and a point next to its own copy always
-    looks collinear, so without this every such corner was deleted. A
-    hole with flush walls (one color enclosing another at the same height)
-    then shrank below 3 points and was dropped, leaving the tube solid
-    straight through the enclosed pixels."""
+    their neighbours. Repeated vertices (_buildBoundarySolid adds some) are
+    dropped first: a point next to its own copy always looks collinear, so
+    a real corner that appeared twice would be deleted."""
     points = []
     for point in loop:
         if not points or point != points[-1]:
@@ -330,7 +327,7 @@ def _buildBoundarySolid(planByPos, offsetFn, margin, yBottom, yTop, outward):
     boundary at native grid resolution from `planByPos`, offset each raw
     edge via `offsetFn`, join consecutive edges, ear-clip, extrude. Callers
     must have already ruled out a pinch point (see _hasPinchPoint)."""
-    if len(planByPos) == 1:
+    if len(planByPos) == 1 and (outward or not next(iter(planByPos.values())).insetCorners):
         # An isolated single pixel has exactly 4 convex corners - skip
         # straight to that rectangle instead of the general trace below.
         # Over half of a real dithered image's groups are lone pixels
@@ -393,29 +390,33 @@ def _buildBoundarySolid(planByPos, offsetFn, margin, yBottom, yTop, outward):
             axPrev, axCur = _axis(prevKind), _axis(curKind)
             if axPrev != axCur:
                 prevDir, curDir = _DIR[prevKind], _DIR[curKind]
-                cross = prevDir[0] * curDir[1] - prevDir[1] * curDir[0]
-                if outward or cross > 0:
-                    # Convex corner, or a reflex corner with outward
-                    # (cap) offsets: the offset lines cross past the raw
-                    # corner, so their intersection is the boundary point.
+                convex = prevDir[0] * curDir[1] - prevDir[1] * curDir[0] > 0
+                kinds = prevKind + curKind
+                corner = (1 if 'S' in kinds else -1, 1 if 'E' in kinds else -1)
+                if not outward and convex and corner in planByPos[(cr + minY, cc + minX)].insetCorners:
+                    # Both sides are flush but the corner itself isn't:
+                    # a margin-sized notch is taken out of it.
+                    (px, pz), (qx, qz) = _TRAVEL[prevKind], _TRAVEL[curKind]
+                    x, z = rawX - px * margin, rawZ - pz * margin
+                    outVerts += [(x, z), (x + qx * margin, z + qz * margin),
+                                 (rawX + qx * margin, rawZ + qz * margin)]
+                else:
+                    # Where the two offset lines cross. On an inside
+                    # corner of a tube that's within the corner pixel.
                     x = offCur if axCur == 'V' else offPrev
                     z = offPrev if axPrev == 'H' else offCur
                     outVerts.append((x, z))
-                else:
-                    # Reflex corner with inward (tube) offsets: the edges
-                    # pull away from the corner and never meet, so route
-                    # through the original raw grid corner instead.
-                    outVerts.append((rawX, offPrev) if axPrev == 'H' else (offPrev, rawZ))
-                    outVerts.append((rawX, rawZ))
-                    outVerts.append((rawX, offCur) if axCur == 'H' else (offCur, rawZ))
-            elif axCur == 'H':
-                outVerts.append((rawX, offPrev))
-                if offPrev != offCur:
-                    outVerts.append((rawX, offCur))
             else:
-                outVerts.append((offPrev, rawZ))
-                if offPrev != offCur:
-                    outVerts.append((offCur, rawZ))
+                # Straight on, maybe stepping between two offsets. A tube
+                # steps a margin into the pixel whose side is flush: the
+                # other's wall is inset from the corner they share.
+                stepX, stepZ = rawX, rawZ
+                if not outward and offPrev != offCur:
+                    towards = -margin if offPrev == (rawZ if axCur == 'H' else rawX) else margin
+                    stepX += _TRAVEL[curKind][0] * towards
+                    stepZ += _TRAVEL[curKind][1] * towards
+                for offset in (offPrev, offCur):
+                    outVerts.append((stepX, offset) if axCur == 'H' else (offset, stepZ))
 
         area = _signedArea(outVerts)
         merged = _mergeCollinear(outVerts)
@@ -497,7 +498,8 @@ def _capCoverageFine(planByPos, bulgeSize):
 def _tubeCoverageFine(planByPos, tubeMargin):
     """Tube counterpart to _capCoverageFine. Insets never reach into a
     neighbor's own territory (unlike a bulge), so unlike the cap this
-    needs no neighbor lookups for its corners - self-contained AND."""
+    needs no neighbor lookups for its corners: one is filled if both its
+    sides are flush, unless it's one of the plan's insetCorners."""
     xs = sorted({v for p in planByPos.values() for v in (p.x, p.x + tubeMargin, p.x + 1 - tubeMargin, p.x + 1)})
     zs = sorted({v for p in planByPos.values() for v in (p.y, p.y + tubeMargin, p.y + 1 - tubeMargin, p.y + 1)})
     xi, zi = _axisIndex(xs), _axisIndex(zs)
@@ -515,10 +517,11 @@ def _tubeCoverageFine(planByPos, tubeMargin):
         if east: covered[czIn0:czIn1, cxIn1:cx1] = True
         if north: covered[cz0:czIn0, cxIn0:cxIn1] = True
         if south: covered[czIn1:cz1, cxIn0:cxIn1] = True
-        if west and north: covered[cz0:czIn0, cx0:cxIn0] = True
-        if east and north: covered[cz0:czIn0, cxIn1:cx1] = True
-        if west and south: covered[czIn1:cz1, cx0:cxIn0] = True
-        if east and south: covered[czIn1:cz1, cxIn1:cx1] = True
+        inset = plan.insetCorners
+        if west and north and (-1, -1) not in inset: covered[cz0:czIn0, cx0:cxIn0] = True
+        if east and north and (-1, 1) not in inset: covered[cz0:czIn0, cxIn1:cx1] = True
+        if west and south and (1, -1) not in inset: covered[czIn1:cz1, cx0:cxIn0] = True
+        if east and south and (1, 1) not in inset: covered[czIn1:cz1, cxIn1:cx1] = True
 
     return covered, np.array(xs), np.array(zs)
 
@@ -690,7 +693,8 @@ def _cavitySolid(plan, tubeMargin, wallThickness):
     below 0) so it comes out fully open there instead of leaving a
     paper-thin floor sliver. Cavities never merge across pixels - even at
     a flush tube-tube junction they stay separated by 2x wall thickness -
-    so each is just its own small box, no dog-ear needed."""
+    so each is just its own small box, with a notch at any corner the tube
+    is inset at (insetCorners) to keep the wall there as thick as the rest."""
     flush = plan.flushTubeSides
     x0, z0 = float(plan.x), float(plan.y)
     x1, z1 = x0 + 1.0, z0 + 1.0
@@ -704,7 +708,23 @@ def _cavitySolid(plan, tubeMargin, wallThickness):
     cavZ0, cavZ1 = tubeZ0 + t, tubeZ1 - t
     if cavX1 <= cavX0 or cavZ1 <= cavZ0:
         return None
-    loop = [(cavX0, cavZ0), (cavX1, cavZ0), (cavX1, cavZ1), (cavX0, cavZ1)]
+    if plan.insetCorners and 2 * m >= min(cavX1 - cavX0, cavZ1 - cavZ0):
+        # No room for notches: a smaller box clear of every corner instead.
+        cavX0, cavX1, cavZ0, cavZ1 = cavX0 + m, cavX1 - m, cavZ0 + m, cavZ1 - m
+        if cavX1 <= cavX0 or cavZ1 <= cavZ0:
+            return None
+        corners = set()
+    else:
+        corners = plan.insetCorners
+    loop = []
+    for x, z, dx, dz, along in ((cavX0, cavZ0, -1, -1, 'z'), (cavX1, cavZ0, 1, -1, 'x'),
+                                (cavX1, cavZ1, 1, 1, 'z'), (cavX0, cavZ1, -1, 1, 'x')):
+        if (dz, dx) not in corners or m <= 0:
+            loop.append((x, z))
+            continue
+        # Going round, a corner is reached along one axis and left along the other.
+        notch = [(x, z - dz * m), (x - dx * m, z - dz * m), (x - dx * m, z)]
+        loop += notch if along == 'z' else notch[::-1]
     return _toTrimesh(_extrudeSolid(loop, -0.01, plan.height - 1.0))
 
 
@@ -851,7 +871,7 @@ def _fastCapCoverage(planByPos, bulgeSize):
 
 
 def _fastTubeCoverage(planByPos, tubeMargin):
-    if all(len(p.flushTubeSides) == 4 for p in planByPos.values()):
+    if all(len(p.flushTubeSides) == 4 and not p.insetCorners for p in planByPos.values()):
         return _nativeCoverage(planByPos)
 
     xsSet, zsSet = set(), set()
@@ -864,6 +884,9 @@ def _fastTubeCoverage(planByPos, tubeMargin):
         if Face.EAST not in flush: xsSet.add(x + 1 - tubeMargin)
         if Face.NORTH not in flush: zsSet.add(y + tubeMargin)
         if Face.SOUTH not in flush: zsSet.add(y + 1 - tubeMargin)
+        for dy, dx in plan.insetCorners:
+            xsSet.add(x + 1 - tubeMargin if dx > 0 else x + tubeMargin)
+            zsSet.add(y + 1 - tubeMargin if dy > 0 else y + tubeMargin)
 
     xArr, zArr = np.array(sorted(xsSet)), np.array(sorted(zsSet))
     covered = np.zeros((len(zArr) - 1, len(xArr) - 1), dtype=bool)
@@ -897,6 +920,13 @@ def _fastTubeCoverage(planByPos, tubeMargin):
         if east and north: covered[cz0i:czIn0i, cxIn1i:cx1i] = True
         if west and south: covered[czIn1i:cz1i, cx0i:cxIn0i] = True
         if east and south: covered[czIn1i:cz1i, cxIn1i:cx1i] = True
+        for dy, dx in plan.insetCorners:
+            covered[
+                slice(int(np.searchsorted(zArr, y + 1 - tubeMargin)), cz1i) if dy > 0 else
+                slice(cz0i, int(np.searchsorted(zArr, y + tubeMargin))),
+                slice(int(np.searchsorted(xArr, x + 1 - tubeMargin)), cx1i) if dx > 0 else
+                slice(cx0i, int(np.searchsorted(xArr, x + tubeMargin))),
+            ] = False
 
     return covered, xArr, zArr
 

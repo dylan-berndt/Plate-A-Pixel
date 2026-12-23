@@ -181,6 +181,7 @@ def test_planGrid_and_pairs_match_the_per_cell_reference_on_random_grids():
             assert (ref.color, ref.height) == (got.color, got.height)
             assert set(ref.fused) == set(got.fused)
             assert set(ref.bulged) == set(got.bulged)
+            assert set(ref.insetCorners) == set(got.insetCorners)
 
         refDiagonalPairs = {
             (pos, neighbor)

@@ -202,7 +202,7 @@ def _lShapePlans(height, fusedSuffix=Face, offsetY=0, offsetX=0):
     _the_grid_origin for why that matters."""
     return [
         PixelPlan(y=offsetY + 0, x=offsetX + 0, color=0, height=height,
-                  fused={Face.EAST, Face.SOUTH}, bulged={Face.NORTH, Face.WEST}),
+                  fused={Face.EAST, Face.SOUTH}, bulged={Face.NORTH, Face.WEST}, insetCorners={(1, 1)}),
         PixelPlan(y=offsetY + 0, x=offsetX + 1, color=0, height=height,
                   fused={Face.WEST}, bulged={Face.NORTH, Face.EAST, Face.SOUTH}),
         PixelPlan(y=offsetY + 1, x=offsetX + 0, color=0, height=height,
@@ -457,3 +457,91 @@ def test_a_tube_keeps_an_inside_corner_against_a_same_height_neighbour():
     meshes, _ = computeMeshData(colors, heights, 2, False, False, 0, 0.12, 0.1, 0.1)
     lShape = meshes[0][0]
     assert not _bottomCovers(lShape, 1.2, 1.2)  # just inside the other color's cell, off the corner
+
+# -- inside corners of tubes (regression: a margin-sized post was left standing in them) ----
+
+def _tubeCrossSection(colors, heights, margin=0.12, step=0.04):
+    """Which color's tube should cover each sample point just above the
+    bed, worked out point by point: anywhere closer than the margin to a
+    cell of another height (or off the grid) is left clear."""
+    rows, cols = heights.shape
+    padded = np.pad(heights, 1, constant_values=-1)
+    zs, xs = np.arange(step / 2, rows, step), np.arange(step / 2, cols, step)
+    expected = np.full((len(zs), len(xs)), -1)
+    for i, z in enumerate(zs):
+        for j, x in enumerate(xs):
+            height = heights[int(z), int(x)]
+            near = padded[int(z - margin + 1):int(z + margin + 1) + 1, int(x - margin + 1):int(x + margin + 1) + 1]
+            if (near == height).all():
+                expected[i, j] = colors[int(z), int(x)]
+    return zs, xs, expected
+
+
+def _covered(triangles, zs, xs):
+    """Whether the bed-level bottom of a mesh covers each sample point."""
+    covered = np.zeros((len(zs), len(xs)), dtype=bool)
+    gridZ, gridX = np.meshgrid(zs, xs, indexing="ij")
+    for a, b, c in np.asarray(triangles).reshape(-1, 3, 3):
+        if max(abs(a[1]), abs(b[1]), abs(c[1])) > 1e-9:
+            continue
+        signs = [(q[0] - p[0]) * (gridZ - p[2]) - (q[2] - p[2]) * (gridX - p[0]) for p, q in ((a, b), (b, c), (c, a))]
+        covered |= np.all([s >= 0 for s in signs], axis=0) | np.all([s <= 0 for s in signs], axis=0)
+    return covered
+
+
+@pytest.mark.parametrize("fast", [True, False])
+def test_tube_walls_meet_at_an_inside_corner_with_nothing_left_in_it(fast):
+    from utils.data.mesh import computeMeshData
+    colors = np.array([[0, 0], [1, 0]], np.int32)
+    heights = np.array([[3, 3], [1, 3]], np.int32)  # an L, around a lower pixel
+    meshes, _ = computeMeshData(colors, heights, 2, False, fast, 0, 0.12, 0.1, 0.1)
+    at = lambda x, z: bool(_covered(meshes[0][0], np.array([z]), np.array([x]))[0, 0])
+    assert not at(1.06, 0.94)               # the corner itself
+    assert not at(0.5, 0.94) and not at(1.06, 1.5)  # level with the walls either side
+    assert at(1.13, 0.87)                   # solid from where they meet
+
+
+@pytest.mark.parametrize("fast", [True, False])
+def test_tubes_keep_the_margin_from_every_other_height_corners_included(fast):
+    from utils.data.mesh import computeMeshData
+    rng = np.random.default_rng(6)
+    for _ in range(15):
+        shape = tuple(rng.integers(2, 6, 2))
+        colors = rng.integers(0, 2, shape).astype(np.int32)
+        heights = rng.integers(2, 4, shape).astype(np.int32)  # 2 or more: all have tubes
+        meshes, _ = computeMeshData(colors, heights, 2, False, fast, 0, 0.12, 0.1, 0.1)
+        zs, xs, expected = _tubeCrossSection(colors, heights)
+        for color in (0, 1):
+            covered = np.zeros(expected.shape, dtype=bool)
+            for part in meshes[color]:
+                covered |= _covered(part, zs, xs)
+            assert (covered == (expected == color)).all()
+
+
+@pytest.mark.parametrize("hollow", [False, True])
+def test_a_part_never_overlaps_one_of_another_height(hollow):
+    from itertools import combinations
+    import trimesh
+    from utils.data.mesh import computeMeshData
+    from utils.data.pixelComponents import _toTrimesh
+    rng = np.random.default_rng(7)
+    for _ in range(10):
+        shape = tuple(rng.integers(2, 6, 2))
+        colors = rng.integers(0, 2, shape).astype(np.int32)
+        heights = rng.integers(1, 4, shape).astype(np.int32)
+        meshes, _ = computeMeshData(colors, heights, 2, hollow, False, 0, 0.12, 0.1, 0.1)
+        parts = [_toTrimesh(part) for parts in meshes for part in parts if len(part)]
+        assert all(part.is_volume for part in parts)
+        for a, b in combinations(parts, 2):
+            if a.bounds[1][1] != b.bounds[1][1]:
+                assert trimesh.boolean.intersection([a, b]).volume == pytest.approx(0, abs=1e-6)
+
+
+def test_a_hollow_tube_keeps_its_wall_at_an_inset_corner():
+    from utils.data.mesh import computeMeshData
+    colors, heights = np.array([[0, 0], [1, 0]], np.int32), np.array([[3, 3], [1, 3]], np.int32)
+    meshes, _ = computeMeshData(colors, heights, 2, True, False, 0, 0.12, 0.1, 0.1)
+    at = lambda x, z: bool(_covered(meshes[0][0], np.array([z]), np.array([x]))[0, 0])
+    # The tube's corner is at (1.12, 0.88); its wall is 0.1 thick from there.
+    assert at(1.13, 0.87) and at(1.21, 0.79)
+    assert not at(1.23, 0.77)
