@@ -147,25 +147,29 @@ def exportMeshObjs(mesh, outputDir, cellWidth=MM_PER_UNIT, cellHeight=MM_PER_UNI
     return paths
 
 
-def fusedModel(map_, layers, paletteLen, viewSettings, includeBase=True, etch=False):
+def fusedModel(map_, layers, paletteLen, viewSettings, includeBase=True):
     """(vertices, faces, faceColors) of a canvas's whole model as one solid
-    (see fusedSolid.py), the base plate being color `paletteLen`."""
+    (see fusedSolid.py), the base plate being color `paletteLen`. With
+    viewSettings.etchBorders it has a shallow groove along the borders
+    between colors."""
     colors, heights = baseFilledGrid(map_, layers, paletteLen, viewSettings.baseMargin)
     if not includeBase:
         heights = np.where(colors == paletteLen, 0, heights)
         if not heights.any():
             raise ValueError(NOTHING_WITHOUT_BASE)
-    return fusedMesh(colors, heights, viewSettings.hollow, viewSettings.wallThickness, viewSettings.bulgeSize, etch)
+    return fusedMesh(
+        colors, heights, viewSettings.hollow, viewSettings.wallThickness, viewSettings.bulgeSize,
+        viewSettings.etchBorders,
+    )
 
 
-def fusedPreviewMeshes(map_, layers, paletteLen, viewSettings, includeBase=True, etch=False):
-    """fusedModel for MeshElement to draw (see its setMeshes): the export
-    window's preview of exactly what exportFusedObj writes. Returns
+def fusedPreviewMeshes(map_, layers, paletteLen, viewSettings, includeBase=True):
+    """fusedModel for MeshElement to draw: the preview of exactly what exportFusedObj writes. Returns
     (meshes, grooves), both in the shape of Mesh.meshes: the floors of the
     etched grooves apart from everything else. A plain function of plain
     data, so a worker process can run it."""
     try:
-        vertices, faces, faceColors = fusedModel(map_, layers, paletteLen, viewSettings, includeBase, etch)
+        vertices, faces, faceColors = fusedModel(map_, layers, paletteLen, viewSettings, includeBase)
     except ValueError:  # nothing to export: nothing to draw
         return [], []
     # The only level faces that aren't on a whole layer.
@@ -177,7 +181,7 @@ def fusedPreviewMeshes(map_, layers, paletteLen, viewSettings, includeBase=True,
     )
 
 
-def exportFusedObj(canvas, viewSettings, path, includeBase=True, etch=False):
+def exportFusedObj(canvas, viewSettings, path, includeBase=True):
     """Write the whole model to `path` as one object: a single manifold
     solid with every vertex shared (see fusedSolid.py), rather than
     exportMeshObjs's separate part per color. Each face still uses its
@@ -187,15 +191,13 @@ def exportFusedObj(canvas, viewSettings, path, includeBase=True, etch=False):
     Colors only name materials here, not files, so an unnamed or repeated
     name is fine.
 
-    `etch` cuts a shallow groove along the borders between colors.
-
     Without `includeBase` the base plate's cells are left empty. It's what
     joins parts of the picture that don't touch each other, so those then
     come out as separate bodies within the one object - each still
     manifold."""
     palette = canvas.palette
     vertices, faces, faceColors = fusedModel(
-        canvas.map, canvas.layers, len(palette), viewSettings, includeBase, etch,
+        canvas.map, canvas.layers, len(palette), viewSettings, includeBase,
     )
     cellWidth, cellHeight = viewSettings.cellWidth, viewSettings.cellHeight
 

@@ -71,6 +71,14 @@ class CanvasController:
         with self.projectController.editing(affectsMesh=True):
             self.project.viewSettings.hollow = hollow
 
+    def setSingleObject(self, singleObject):
+        with self.projectController.editing(affectsMesh=True):
+            self.project.viewSettings.singleObject = singleObject
+
+    def setEtchBorders(self, etchBorders):
+        with self.projectController.editing(affectsMesh=True):
+            self.project.viewSettings.etchBorders = etchBorders
+
     def setMargin(self, margin):
         with self.projectController.editing(affectsMesh=True):
             self.project.viewSettings.baseMargin = margin

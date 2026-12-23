@@ -156,6 +156,10 @@ class MeshElement(QOpenGLWidget):
 
     def __init__(self, theme: Theme = None, **kwargs):
         super().__init__(**kwargs)
+        # Smoothed edges: etched grooves are thin enough to break up without.
+        surfaceFormat = self.format()
+        surfaceFormat.setSamples(4)
+        self.setFormat(surfaceFormat)
         self._theme = theme or Theme()
         self._projectController = None
         self._colorBuffers = []
@@ -163,7 +167,7 @@ class MeshElement(QOpenGLWidget):
         self._meshDirty = False
         self._showBase = True
         self._meshes = None  # drawn instead of the project's own, if set
-        self._grooves = []
+        self._grooves = ()
 
         self.yaw = np.radians(45)
         self.pitch = np.radians(30)
@@ -201,8 +205,8 @@ class MeshElement(QOpenGLWidget):
 
     def setMeshes(self, meshes, grooves=()):
         """Draws `meshes` (shaped like Mesh.meshes) instead of the project's
-        own mesh - the export window's single object - with `grooves`, the
-        same shape, in a darker shade. None goes back."""
+        own mesh, with `grooves` like Mesh.grooves - the export window's
+        single object without its base. None goes back."""
         self._meshes, self._grooves = meshes, grooves
         self._onMeshChanged()
 
@@ -273,12 +277,15 @@ class MeshElement(QOpenGLWidget):
 
         if self._projectController is None:
             return
-        meshes = self._projectController.project.mesh.meshes if self._meshes is None else self._meshes
+        meshes, grooves = self._meshes, self._grooves
+        if meshes is None:
+            mesh = self._projectController.project.mesh
+            meshes, grooves = mesh.meshes, mesh.grooves
         palette = self._projectController.project.canvas.palette
 
         allPositions = []
         shaded = [(*entry, 1.0) for entry in enumerate(meshes)]
-        shaded += [(*entry, self.GROOVE_SHADE) for entry in enumerate(self._grooves)]
+        shaded += [(*entry, self.GROOVE_SHADE) for entry in enumerate(grooves)]
         for colorIndex, components, shade in shaded:
             if not components or (colorIndex >= len(palette) and not self._showBase):
                 continue

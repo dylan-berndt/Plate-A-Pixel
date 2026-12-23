@@ -69,7 +69,9 @@ def computeMeshData(map_, layers, paletteLen, hollow, fastPreview, baseMargin, t
     perColorRoots = {}
     for (color, root), groupPlans in groups.items():
         if fastPreview:
-            triangles = componentTrianglesFast(groupPlans, tubeMargin=tubeMargin, bulgeSize=bulgeSize)
+            triangles = componentTrianglesFast(
+                groupPlans, hollow, tubeMargin=tubeMargin, wallThickness=wallThickness, bulgeSize=bulgeSize,
+            )
         else:
             triangles = componentTriangles(
                 groupPlans, hollow, tubeMargin=tubeMargin, wallThickness=wallThickness, bulgeSize=bulgeSize,
@@ -140,6 +142,9 @@ class Mesh:
         # colors (see _calculateMesh), so it comes back as just another
         # mesh, same as any color's.
         self.meshes = []
+        # The floors of a single object's etched grooves, in the same shape
+        # as meshes, which leaves them out (see objExport.fusedPreviewMeshes).
+        self.grooves = []
         # {color: (pieces, singlePixels)} - see computeMeshData.
         self.pieces = {}
 
@@ -184,6 +189,7 @@ class Mesh:
         if not self._checkForUpdate():
             return
         self._refreshCaches()
+        self.grooves = []
         self.meshes, self.pieces = computeMeshData(
             self.canvas.map, self.canvas.layers, len(self.canvas.palette),
             self.hollow, self.fastPreview, self.baseMargin, self.tubeMargin, self.wallThickness, self.bulgeSize,

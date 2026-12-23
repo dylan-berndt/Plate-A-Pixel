@@ -45,9 +45,9 @@ class ExportDialog(PopupWindow):
     CanvasController setters Mesh Settings uses, debounced the same way),
     and every check export needs: every color named, no two colors sharing
     a name (export writes one file per part into one folder, so they would
-    collide). "Single Object" writes the whole model as one fused solid
-    instead (Project.exportSingleObj), where names don't matter, and
-    which "Etch Color Borders" can cut a groove between colors in. "Include
+    collide). A project set to Single Object (Mesh Settings) is written as
+    one fused solid instead (Project.exportSingleObj), where names don't
+    matter. "Include
     Base" leaves the base plate out of either kind of export, and out of the
     preview, when unticked. Modal: main.py exec()s it.
 
@@ -75,20 +75,16 @@ class ExportDialog(PopupWindow):
         self.body.addLayout(columns)
 
         self._preview = MeshElement(theme=theme)
-        # Smoothed edges: etched grooves are thin enough to break up without.
-        previewFormat = self._preview.format()
-        previewFormat.setSamples(4)
-        self._preview.setFormat(previewFormat)
         self._preview.setFixedSize(self.PREVIEW_SIZE, self.PREVIEW_SIZE)
         self._preview.bindProject(projectController)
         columns.addWidget(self._preview, 0, Qt.AlignTop)
         self._previewStatus = Text("Updating preview...", parent=self._preview)
         self._previewStatus.move(4 * STANDARD_SCALE, 4 * STANDARD_SCALE)
         self._previewStatus.hide()
-        # Single object previews by (include base, etch): the window is
-        # modal, so the model can't change under them.
-        self._fusedPreviews = {}
-        self._fusedFuture = self._fusedKey = None
+        # The single object without its base, once it's been worked out: the
+        # window is modal, so the model can't change under it.
+        self._withoutBase = None
+        self._withoutBaseFuture = None
         self._previewTimer = QTimer(self)
         self._previewTimer.setInterval(self.PREVIEW_POLL_MS)
         self._previewTimer.timeout.connect(self._pollPreview)
@@ -113,18 +109,8 @@ class ExportDialog(PopupWindow):
         )
         form.addWidget(sizeRow, 0, Qt.AlignLeft)
 
-        # Off: one file per color, printed separately and slotted together.
-        self._singleObjectToggle = TickToggle("Single Object", onToggle=self._refreshValidation, theme=theme)
-        form.addWidget(self._singleObjectToggle, 0, Qt.AlignLeft)
-        # Only a single object has borders to etch; separate parts have real gaps.
-        self._etchToggle = TickToggle("Etch Color Borders", theme=theme)
-        self._etchToggle.hide()
-        self._singleObjectToggle.toggled.connect(self._etchToggle.setVisible)
-        form.addWidget(self._etchToggle, 0, Qt.AlignLeft)
-        self._includeBaseToggle = TickToggle("Include Base", checked=True, onToggle=self._preview.setShowBase, theme=theme)
+        self._includeBaseToggle = TickToggle("Include Base", checked=True, onToggle=self._refreshPreview, theme=theme)
         form.addWidget(self._includeBaseToggle, 0, Qt.AlignLeft)
-        for toggle in (self._singleObjectToggle, self._etchToggle, self._includeBaseToggle):
-            toggle.toggled.connect(self._refreshPreview)
 
         self._validationLabel = self._wrappedText("#a33")
         form.addWidget(self._validationLabel)
@@ -164,40 +150,39 @@ class ExportDialog(PopupWindow):
 
     # -- preview ----------------------------------------------------------
 
-    def _refreshPreview(self, *_):
-        """Previews a single object as the very mesh the export would write,
-        grooves and all. It takes a moment, so what was showing stays until
-        it's ready."""
+    def _refreshPreview(self, includeBase):
+        """The preview is the project's own mesh, the same as the main
+        window's. Leaving the base out only hides it, except on a single
+        object: that has it fused in, so it has to be worked out again."""
         self._dropPendingPreview()
-        if not self._singleObjectToggle.isChecked():
+        self._preview.setShowBase(includeBase)
+        if includeBase or not self._pc.project.viewSettings.singleObject:
             self._preview.setMeshes(None)
-            return
-        key = (self._includeBaseToggle.isChecked(), self._etchToggle.isChecked())
-        if key in self._fusedPreviews:
-            self._preview.setMeshes(*self._fusedPreviews[key])
-            return
-        self._fusedKey, self._fusedFuture = key, self._pc.submitFusedPreview(*key)
-        self._previewStatus.show()
-        self._previewTimer.start()
+        elif self._withoutBase is not None:
+            self._preview.setMeshes(*self._withoutBase)
+        else:
+            self._withoutBaseFuture = self._pc.submitFusedWithoutBase()
+            self._previewStatus.show()
+            self._previewTimer.start()
 
     def _dropPendingPreview(self):
         self._previewTimer.stop()
         self._previewStatus.hide()
-        if self._fusedFuture is not None:
-            self._fusedFuture.cancel()  # one already running finishes, unused
-            self._fusedFuture = None
+        if self._withoutBaseFuture is not None:
+            self._withoutBaseFuture.cancel()  # one already running finishes, unused
+            self._withoutBaseFuture = None
 
     def _pollPreview(self):
-        if not self._fusedFuture.done():
+        if not self._withoutBaseFuture.done():
             return
-        future, key = self._fusedFuture, self._fusedKey
+        future = self._withoutBaseFuture
         self._dropPendingPreview()
         try:
-            self._fusedPreviews[key] = future.result()
+            self._withoutBase = future.result()
         except Exception:
             traceback.print_exc(file=sys.stderr)  # the export itself will say what's wrong
             return
-        self._preview.setMeshes(*self._fusedPreviews[key])
+        self._preview.setMeshes(*self._withoutBase)
 
     # -- destination ------------------------------------------------------
 
@@ -223,7 +208,7 @@ class ExportDialog(PopupWindow):
     def _refreshValidation(self, *_):
         palette = self._pc.project.canvas.palette
         # Color names only have to work as file names when each color gets a file.
-        single = self._singleObjectToggle.isChecked()
+        single = self._pc.project.viewSettings.singleObject
         unnamed = [] if single else unnamedColorIndices(palette)
         duplicates = [] if single else duplicateColorNames(palette)
 
@@ -253,8 +238,8 @@ class ExportDialog(PopupWindow):
         try:
             project = self._pc.project
             includeBase = self._includeBaseToggle.isChecked()
-            if self._singleObjectToggle.isChecked():
-                paths = project.exportSingleObj(outputDir, includeBase=includeBase, etch=self._etchToggle.isChecked())
+            if project.viewSettings.singleObject:
+                paths = project.exportSingleObj(outputDir, includeBase=includeBase)
             else:
                 paths = project.exportObjs(outputDir, includeBase=includeBase)
         except Exception as error:

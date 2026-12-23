@@ -81,3 +81,22 @@ def test_mesh_menu_asks_for_mesh_settings(appController):
     bar.meshSettingsRequested.connect(lambda: fired.append(True))
     meshMenu.actions()[0].trigger()
     assert fired == [True]
+
+
+def test_single_object_and_etching_are_project_settings(window, appController):
+    settings = appController.activeController.project.viewSettings
+    assert not window._singleObjectToggle.isChecked()
+    assert not window._etchToggle.isEnabled()  # separate parts have no borders to etch
+    window._singleObjectToggle.setChecked(True)
+    assert settings.singleObject and window._etchToggle.isEnabled()
+    window._etchToggle.setChecked(True)
+    assert settings.etchBorders
+    appController.activeController.undo()
+    appController.activeController.undo()
+    assert not appController.activeController.project.viewSettings.singleObject
+    window._refresh()
+    assert not window._singleObjectToggle.isChecked() and not window._etchToggle.isEnabled()
+
+
+def test_every_field_is_the_same_size(window):
+    assert len({(field.width(), field.height()) for field in window._fields()}) == 1

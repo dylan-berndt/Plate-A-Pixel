@@ -380,3 +380,34 @@ def test_undo_and_redo_restore_the_color_map(controller):
 
     controller.redo()
     assert np.array_equal(canvas.map, edited)
+
+
+def test_the_live_mesh_follows_hollow_and_single_object(controller):
+    # What both previews draw: it has to be what an export would write.
+    from utils.data.objExport import fusedPreviewMeshes
+    project = controller.project
+    project.canvas.layers[:] = 3
+    volume = lambda meshes: sum(
+        float(np.einsum("ij,ij->i", t[:, 0], np.cross(t[:, 1], t[:, 2])).sum() / 6)
+        for parts in meshes for t in (np.asarray(part).reshape(-1, 3, 3) for part in parts)
+    )
+
+    def live():
+        controller.rebuildMesh()
+        waitForMeshWorker(controller)
+        return project.mesh
+
+    solid = volume(live().meshes)
+    project.viewSettings.hollow = True
+    hollow = volume(live().meshes)
+    assert hollow < solid - 1
+    assert hollow == pytest.approx(volume(project.rebuildMesh().meshes), abs=1e-3)
+
+    project.viewSettings.singleObject = project.viewSettings.etchBorders = True
+    mesh = live()
+    canvas = project.canvas
+    meshes, grooves = fusedPreviewMeshes(canvas.map, canvas.layers, len(canvas.palette), project.viewSettings)
+    assert [len(part) for parts in mesh.meshes for part in parts] == [len(part) for parts in meshes for part in parts]
+    assert sum(len(part) for parts in mesh.grooves for part in parts) == sum(len(p) for ps in grooves for p in ps) > 0
+    project.viewSettings.singleObject = False
+    assert live().grooves == []

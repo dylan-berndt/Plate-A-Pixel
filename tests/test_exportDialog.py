@@ -54,10 +54,8 @@ def test_single_object_exports_one_obj_without_needing_color_names(tmp_path, mon
     dialog._parentDir = str(tmp_path)
     dialog._refreshValidation()
     assert not dialog._exportButton.isEnabled()  # one file per color: they need names
-    assert dialog._etchToggle.isHidden()  # nothing to etch in separate parts
-    dialog._singleObjectToggle.setChecked(True)
-    assert not dialog._etchToggle.isHidden()
-    dialog._etchToggle.setChecked(True)
+    controller.project.viewSettings.singleObject = True
+    dialog._refreshValidation()
     assert dialog._exportButton.isEnabled()
     dialog._doExport()
     assert sorted(p.name for p in (tmp_path / "sprite").iterdir()) == ["materials.mtl", "sprite.obj"]
@@ -93,13 +91,21 @@ def test_include_base_is_on_by_default_and_drops_base_obj_when_off(tmp_path, mon
 def _waitForPreview(dialog):
     from PySide6.QtTest import QTest
     for _ in range(600):
-        if dialog._fusedFuture is None:
+        if dialog._withoutBaseFuture is None:
             return
         QTest.qWait(50)
     raise AssertionError("the preview never finished")
 
 
-def test_the_preview_shows_the_single_object_that_would_be_exported(tmp_path):
+def _count(meshes):
+    return sum(len(part) // 3 for parts in meshes for part in parts)
+
+
+def _facesIn(path):
+    return open(path).read().count("\nf ")
+
+
+def test_the_preview_is_the_projects_own_mesh_until_the_base_is_left_out(tmp_path):
     from PIL import Image
     from utils.controllers.appController import AppController
     from utils.exportDialog import ExportDialog
@@ -107,30 +113,28 @@ def test_the_preview_shows_the_single_object_that_would_be_exported(tmp_path):
     path = tmp_path / "sprite.png"
     Image.fromarray(make_pixel_art()).save(path)
     controller = AppController().newProjectFromImage(str(path))
-    controller.project.canvas.layers[:] = 2
-    controller.project.viewSettings.baseMargin = 1
-    dialog = ExportDialog(controller)
-    count = lambda meshes: [sum(len(part) // 3 for part in parts) for parts in meshes]
-    triangles = lambda: count(dialog._preview._meshes)
+    project = controller.project
+    project.canvas.layers[:] = 2
+    project.viewSettings.baseMargin = 1
+    project.viewSettings.etchBorders = True
 
-    dialog._singleObjectToggle.setChecked(True)
+    dialog = ExportDialog(controller)
+    dialog._includeBaseToggle.setChecked(False)
+    assert dialog._preview._meshes is None and not dialog._preview._showBase  # separate parts: just hidden
+
+    project.viewSettings.singleObject = True
+    dialog = ExportDialog(controller)
+    assert dialog._preview._meshes is None
+    dialog._includeBaseToggle.setChecked(False)
     assert not dialog._previewStatus.isHidden()
     _waitForPreview(dialog)
     assert dialog._previewStatus.isHidden()
-    plain = triangles()
-    assert sum(count(dialog._preview._grooves)) == 0
-    dialog._etchToggle.setChecked(True)
-    _waitForPreview(dialog)
-    grooves = count(dialog._preview._grooves)
-    assert sum(grooves) > 0
-    obj = open(controller.project.exportSingleObj(str(tmp_path / "out"), etch=True)[0]).read()
-    assert obj.count("\nf ") == sum(triangles()) + sum(grooves)
+    preview = dialog._preview
+    exported = _facesIn(project.exportSingleObj(str(tmp_path / "out"), includeBase=False)[0])
+    assert _count(preview._meshes) + _count(preview._grooves) == exported
+    assert _count(preview._grooves) > 0 and len(preview._meshes[-1][0]) == 0  # etched, and no base
 
+    dialog._includeBaseToggle.setChecked(True)
+    assert preview._meshes is None and preview._showBase
     dialog._includeBaseToggle.setChecked(False)
-    dialog._etchToggle.setChecked(False)  # before the last one is ready: only this one counts
-    _waitForPreview(dialog)
-    assert dialog._fusedKey == (False, False)
-    assert triangles()[-1] == 0 and plain[-1] > 0  # no base
-
-    dialog._singleObjectToggle.setChecked(False)
-    assert dialog._preview._meshes is None  # back to the separate parts
+    assert preview._meshes is not None  # kept: no second wait

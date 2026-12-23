@@ -53,7 +53,7 @@ class _CanvasSnapshot:
 class _MeshWorker(QThread):
     """Runs one mesh recompute off the UI thread against a frozen
     snapshot, then hands the finished Mesh back via a queued signal.
-    Always computes with fastPreview on - the live viewport doesn't need
+    Always computes the parts with fastPreview on - the live viewport doesn't need
     (and can't afford, per-edit) a mesh that's actually watertight; export
     forces a fresh, exact recompute of its own (see Project.rebuildMesh)."""
 
@@ -87,6 +87,15 @@ class _MeshWorker(QThread):
         )
         return future.result()
 
+    def _computeFusedMeshes(self):
+        """The same, for a project that's a single object: exactly what the
+        export writes, there being no faster version of it. Returns
+        (meshes, grooves)."""
+        return _getMeshProcessPool().submit(
+            fusedPreviewMeshes, self._snapshot.map, self._snapshot.layers, len(self._snapshot.palette),
+            self._viewSettings,
+        ).result()
+
     def run(self):
         mesh = Mesh()
         mesh.canvas = self._snapshot
@@ -98,7 +107,10 @@ class _MeshWorker(QThread):
         mesh.bulgeSize = self._viewSettings.bulgeSize
         try:
             mesh._refreshCaches()
-            mesh.meshes, mesh.pieces = self._computeMeshData()
+            if self._viewSettings.singleObject:
+                mesh.meshes, mesh.grooves = self._computeFusedMeshes()
+            else:
+                mesh.meshes, mesh.pieces = self._computeMeshData()
         except Exception:
             # An exception here (e.g. trimesh hitting a boolean-op case
             # its installed backends can't handle, or the worker process
@@ -270,14 +282,15 @@ class ProjectController(QObject):
 
     # -- export preview ---------------------------------------------------
 
-    def submitFusedPreview(self, includeBase, etch):
-        """Starts working out what the single object export would look like,
+    def submitFusedWithoutBase(self):
+        """Starts working out the single object without its base plate - a
+        choice made in the export window, so not the project's own mesh -
         in the shared worker process. Returns a Future of (meshes, grooves)
         (see fusedPreviewMeshes)."""
         canvas = self.project.canvas
         return _getMeshProcessPool().submit(
             fusedPreviewMeshes, canvas.map.copy(), canvas.layers.copy(), len(canvas.palette),
-            replace(self.project.viewSettings), includeBase, etch,
+            replace(self.project.viewSettings), False,
         )
 
     # -- persistence ------------------------------------------------------
@@ -312,7 +325,8 @@ class ProjectController(QObject):
     def rebuildMesh(self):
         """Recompute the mesh from the project's current state - called by
         canvasController after any edit that can change mesh geometry
-        (height, hollow, baseMargin, tubeMargin, wallThickness, bulgeSize).
+        (height, hollow, baseMargin, tubeMargin, wallThickness, bulgeSize,
+        singleObject, etchBorders).
         Invalidates immediately but debounces the actual worker start - see
         the class docstring."""
         self.meshInvalidated.emit()

@@ -109,7 +109,7 @@ when to redraw. It never calls into `utils/data/` directly.
 - **`Project`** (`project.py`) — one open document: a `Canvas` + its
   `Palette` + a `Mesh` + `ViewSettings` (`hollow`, `baseMargin`,
   `cellWidth`, `cellHeight` in mm, `tubeMargin`, `wallThickness`,
-  `bulgeSize`) + `filePath` (where it was last loaded from/saved to,
+  `bulgeSize`, `singleObject`, `etchBorders`) + `filePath` (where it was last loaded from/saved to,
   `None` if never saved) + `name`.
   - `Project.save(filePath)` / `Project.load(filePath)` round-trip a
     single `*.pap` zip bundle: `image.png` (the *rendered* picture -
@@ -145,7 +145,7 @@ when to redraw. It never calls into `utils/data/` directly.
     parts would meet only along an edge or at a corner; and takes the
     surface of that, so every edge has exactly two faces. Faces keep their
     colors as materials. It raises rather than write a non-manifold file.
-    With `etch`, a shallow groove (`ETCH_WIDTH`/`ETCH_DEPTH`) is left out of
+    With `etchBorders`, a shallow groove (`ETCH_WIDTH`/`ETCH_DEPTH`) is left out of
     the boxes along every border between two colors at the same height.
   - Both take `includeBase` (default on). Without the base plate, parts of
     the picture that don't touch come out as separate bodies.
@@ -465,6 +465,7 @@ nothing):
 |---|---|
 | `transformSelectionLayer(delta)` | `with projectController.editing(affectsMesh=True):` |
 | `setHollow(hollow)` | `with projectController.editing(affectsMesh=True):` |
+| `setSingleObject(singleObject)`, `setEtchBorders(etchBorders)` | `with projectController.editing(affectsMesh=True):` |
 | `setMargin(margin)` | `with projectController.editing(affectsMesh=True):` |
 | `setTubeMargin(value)`, `setWallThickness(value)`, `setBulgeSize(value)` | `with projectController.editing(affectsMesh=True):` — these do change `Mesh`'s triangles (see `componentTriangles` in `pixelComponents.py`), unlike `cellWidth`/`cellHeight` below |
 | `setCellWidth(mm)`, `setCellHeight(mm)` | `with projectController.editing(signal=projectController.viewSettingsChanged):` — export-only scale, so `affectsMesh` doesn't apply here; these never touch `Mesh`'s own unit-based triangles |
@@ -666,7 +667,10 @@ concern, not domain state).
   both panes, but a color-dependent one can tell which array to read.
 - **`meshElement.py`** — the 3D print preview: `MeshElement`, a
   `QOpenGLWidget` doing one flat-shaded draw call per palette color (plus
-  the base plate) straight off `Project.mesh.meshes`, with simple
+  the base plate) straight off `Project.mesh.meshes`. The Mesh view and the
+  export window both draw that same mesh, so they always agree: the worker
+  builds it from `ViewSettings`, hollow included, and for `singleObject`
+  it's the exported solid itself, `Mesh.grooves` drawn darker. It has simple
   orbit/pan/zoom camera controls.
 - **`exportDialog.py`** — `ExportDialog`: File > Export's modal
   `PopupWindow` - a live `MeshElement` preview, the destination folder,
@@ -674,9 +678,9 @@ concern, not domain state).
   `CanvasController.setCellWidth`/`setCellHeight` calls Mesh Settings
   uses), and the save-guard/warnings checks from
   `objExport.py` (`unnamedColorIndices`, `duplicateColorNames`,
-  `mesh.warnings`) surfaced before the user can hit Export. "Single
-  Object" exports one fused solid (`Project.exportSingleObj`) rather than a
-  file per color; the name checks don't apply to it. "Include Base"
-  leaves the base plate out of either, and out of the preview. With "Single
-  Object" on, the preview draws the fused mesh itself (grooves included),
-  computed in the mesh worker process (`ProjectController.submitFusedPreview`).
+  `mesh.warnings`) surfaced before the user can hit Export. A project
+  with `singleObject` set exports one fused solid
+  (`Project.exportSingleObj`) rather than a file per color; the name checks
+  don't apply to it. "Include Base" leaves the base plate out of either,
+  and out of the preview (for a single object that takes a separate mesh,
+  `ProjectController.submitFusedWithoutBase`).

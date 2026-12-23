@@ -687,14 +687,13 @@ def _tubeSolid(planByPos, tubeMargin, yTop, usePinchFallback):
     return _buildBoundarySolid(planByPos, _tubeOffset, tubeMargin, 0.0, yTop, outward=False)
 
 
-def _cavitySolid(plan, tubeMargin, wallThickness):
-    """A hollow tube's cavity: an unconditional further inset of the tube
-    rectangle by wallThickness, punched a hair past the print bed (y just
-    below 0) so it comes out fully open there instead of leaving a
-    paper-thin floor sliver. Cavities never merge across pixels - even at
+def _cavityShape(plan, tubeMargin, wallThickness):
+    """A hollow tube's cavity from above, as (x0, x1, z0, z1, corners), or
+    None if there's no room for one: an unconditional further inset of the
+    tube rectangle by wallThickness. Cavities never merge across pixels - even at
     a flush tube-tube junction they stay separated by 2x wall thickness -
     so each is just its own small box, with a notch at any corner the tube
-    is inset at (insetCorners) to keep the wall there as thick as the rest."""
+    is inset at (`corners`) to keep the wall there as thick as the rest."""
     flush = plan.flushTubeSides
     x0, z0 = float(plan.x), float(plan.y)
     x1, z1 = x0 + 1.0, z0 + 1.0
@@ -713,13 +712,23 @@ def _cavitySolid(plan, tubeMargin, wallThickness):
         cavX0, cavX1, cavZ0, cavZ1 = cavX0 + m, cavX1 - m, cavZ0 + m, cavZ1 - m
         if cavX1 <= cavX0 or cavZ1 <= cavZ0:
             return None
-        corners = set()
-    else:
-        corners = plan.insetCorners
+        return cavX0, cavX1, cavZ0, cavZ1, frozenset()
+    return cavX0, cavX1, cavZ0, cavZ1, plan.insetCorners if m > 0 else frozenset()
+
+
+def _cavitySolid(plan, tubeMargin, wallThickness):
+    """The cavity (see _cavityShape) as a solid to cut out of the tube,
+    punched a hair past the print bed (y just below 0) so it comes out
+    fully open there instead of leaving a paper-thin floor sliver."""
+    shape = _cavityShape(plan, tubeMargin, wallThickness)
+    if shape is None:
+        return None
+    m = tubeMargin
+    cavX0, cavX1, cavZ0, cavZ1, corners = shape
     loop = []
     for x, z, dx, dz, along in ((cavX0, cavZ0, -1, -1, 'z'), (cavX1, cavZ0, 1, -1, 'x'),
                                 (cavX1, cavZ1, 1, 1, 'z'), (cavX0, cavZ1, -1, 1, 'x')):
-        if (dz, dx) not in corners or m <= 0:
+        if (dz, dx) not in corners:
             loop.append((x, z))
             continue
         # Going round, a corner is reached along one axis and left along the other.
@@ -870,8 +879,13 @@ def _fastCapCoverage(planByPos, bulgeSize):
     return covered, xArr, zArr
 
 
-def _fastTubeCoverage(planByPos, tubeMargin):
-    if all(len(p.flushTubeSides) == 4 and not p.insetCorners for p in planByPos.values()):
+def _fastTubeCoverage(planByPos, tubeMargin, wallThickness=None):
+    """With a `wallThickness`, the tubes' cavities are left uncovered."""
+    cavities = {}
+    if wallThickness is not None:
+        shapes = ((pos, _cavityShape(plan, tubeMargin, wallThickness)) for pos, plan in planByPos.items())
+        cavities = {pos: shape for pos, shape in shapes if shape is not None}
+    if not cavities and all(len(p.flushTubeSides) == 4 and not p.insetCorners for p in planByPos.values()):
         return _nativeCoverage(planByPos)
 
     xsSet, zsSet = set(), set()
@@ -887,6 +901,9 @@ def _fastTubeCoverage(planByPos, tubeMargin):
         for dy, dx in plan.insetCorners:
             xsSet.add(x + 1 - tubeMargin if dx > 0 else x + tubeMargin)
             zsSet.add(y + 1 - tubeMargin if dy > 0 else y + tubeMargin)
+    for x0, x1, z0, z1, corners in cavities.values():
+        xsSet.update((x0, x1, x0 + tubeMargin, x1 - tubeMargin) if corners else (x0, x1))
+        zsSet.update((z0, z1, z0 + tubeMargin, z1 - tubeMargin) if corners else (z0, z1))
 
     xArr, zArr = np.array(sorted(xsSet)), np.array(sorted(zsSet))
     covered = np.zeros((len(zArr) - 1, len(xArr) - 1), dtype=bool)
@@ -920,6 +937,25 @@ def _fastTubeCoverage(planByPos, tubeMargin):
         if east and north: covered[cz0i:czIn0i, cxIn1i:cx1i] = True
         if west and south: covered[czIn1i:cz1i, cx0i:cxIn0i] = True
         if east and south: covered[czIn1i:cz1i, cxIn1i:cx1i] = True
+
+    for x0, x1, z0, z1, corners in cavities.values():
+        i0, i1 = np.searchsorted(xArr, (x0, x1)).tolist()
+        j0, j1 = np.searchsorted(zArr, (z0, z1)).tolist()
+        covered[j0:j1, i0:i1] = False
+        for dy, dx in corners:
+            covered[
+                slice(int(np.searchsorted(zArr, z1 - tubeMargin)), j1) if dy > 0 else
+                slice(j0, int(np.searchsorted(zArr, z0 + tubeMargin))),
+                slice(int(np.searchsorted(xArr, x1 - tubeMargin)), i1) if dx > 0 else
+                slice(i0, int(np.searchsorted(xArr, x0 + tubeMargin))),
+            ] = True
+
+    # Last, so a cavity's notch never fills in the corner it's there for.
+    for (y, x), plan in planByPos.items():
+        if not plan.insetCorners:
+            continue
+        cx0i, cx1i = np.searchsorted(xArr, (x, x + 1)).tolist()
+        cz0i, cz1i = np.searchsorted(zArr, (y, y + 1)).tolist()
         for dy, dx in plan.insetCorners:
             covered[
                 slice(int(np.searchsorted(zArr, y + 1 - tubeMargin)), cz1i) if dy > 0 else
@@ -1026,10 +1062,11 @@ def _fastSolidFromCoverage(covered, xEdges, zEdges, yBottom, yTop):
     return np.array(triangles, dtype=float) if triangles else _EMPTY_TRIANGLES
 
 
-def componentTrianglesFast(plans, tubeMargin=TUBE_MARGIN, bulgeSize=BULGE_SIZE):
+def componentTrianglesFast(plans, hollow=False, tubeMargin=TUBE_MARGIN, wallThickness=WALL_THICKNESS,
+                           bulgeSize=BULGE_SIZE):
     """Preview-only alternative to componentTriangles - see the section
-    banner above for what it trades away. Solid only (no hollow/cavity
-    support): Mesh._calculateMesh doesn't offer that combination."""
+    banner above for what it trades away. A hollow tube is just a tube
+    with its cavities left out of the coverage: the cap closes them on top."""
     height = next(iter(plans)).height
     planByPos = {(p.y, p.x): p for p in plans}
 
@@ -1038,6 +1075,6 @@ def componentTrianglesFast(plans, tubeMargin=TUBE_MARGIN, bulgeSize=BULGE_SIZE):
     if height <= 1:
         return capTris
 
-    tCovered, txEdges, tzEdges = _fastTubeCoverage(planByPos, tubeMargin)
+    tCovered, txEdges, tzEdges = _fastTubeCoverage(planByPos, tubeMargin, wallThickness if hollow else None)
     tubeTris = _fastSolidFromCoverage(tCovered, txEdges, tzEdges, 0.0, height - 1.0)
     return np.concatenate([capTris, tubeTris])

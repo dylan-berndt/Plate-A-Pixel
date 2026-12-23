@@ -545,3 +545,20 @@ def test_a_hollow_tube_keeps_its_wall_at_an_inset_corner():
     # The tube's corner is at (1.12, 0.88); its wall is 0.1 thick from there.
     assert at(1.13, 0.87) and at(1.21, 0.79)
     assert not at(1.23, 0.77)
+
+
+@pytest.mark.parametrize("margin, wall", [(0.12, 0.1), (0.05, 0.3), (0.3, 0.1), (0.0, 0.1), (0.12, 0.6)])
+def test_fast_preview_hollows_tubes_exactly_like_the_export(margin, wall):
+    from utils.data.mesh import computeMeshData
+    rng = np.random.default_rng(8)
+    for _ in range(8):
+        shape = tuple(rng.integers(2, 6, 2))
+        colors = rng.integers(0, 2, shape).astype(np.int32)
+        heights = rng.integers(1, 5, shape).astype(np.int32)
+        exact, fast = (computeMeshData(colors, heights, 2, True, quick, 0, margin, wall, 0.1)[0]
+                       for quick in (False, True))
+        zs, xs = np.arange(0.017, shape[0], 0.05), np.arange(0.017, shape[1], 0.05)
+        for exactParts, fastParts in zip(exact, fast):
+            assert sum(map(_volume, fastParts)) == pytest.approx(sum(map(_volume, exactParts)), abs=1e-3)
+            for a, b in zip(exactParts, fastParts):
+                assert (_covered(a, zs, xs) == _covered(b, zs, xs)).all()  # open from below in the same places

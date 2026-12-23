@@ -518,6 +518,7 @@ class TickToggle(QPushButton):
                 background: transparent; border: none; color: {theme.ink}; text-align: left;
                 padding: 0 {self._dividerWidth + box.width()}px 0 0;
             }}
+            QPushButton:disabled {{ color: {theme.clay600}; }}
         """)
         if onToggle is not None:
             self.toggled.connect(onToggle)
@@ -528,6 +529,7 @@ class TickToggle(QPushButton):
         x = self.width() - box.width()
         painter = QPainter(self)
         paintDivider(painter, x - self._dividerWidth, self.height())
+        painter.setOpacity(1.0 if self.isEnabled() else 0.4)
         painter.drawPixmap(x, (self.height() - box.height()) // 2, box)
         painter.end()
 

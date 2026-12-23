@@ -37,6 +37,10 @@ class ViewSettings:
     tubeMargin: float = TUBE_MARGIN
     wallThickness: float = WALL_THICKNESS
     bulgeSize: float = BULGE_SIZE
+    # The whole model as one fused solid (see fusedSolid.py) rather than a
+    # part per color, and whether it has a groove along color borders.
+    singleObject: bool = False
+    etchBorders: bool = False
 
     def to_dict(self):
         return asdict(self)
@@ -51,6 +55,8 @@ class ViewSettings:
             tubeMargin=d.get("tubeMargin", TUBE_MARGIN),
             wallThickness=d.get("wallThickness", WALL_THICKNESS),
             bulgeSize=d.get("bulgeSize", BULGE_SIZE),
+            singleObject=d.get("singleObject", False),
+            etchBorders=d.get("etchBorders", False),
         )
 
 
@@ -110,14 +116,13 @@ class Project:
             includeBase=includeBase,
         )
 
-    def exportSingleObj(self, outputDir, includeBase=True, etch=False):
+    def exportSingleObj(self, outputDir, includeBase=True):
         """Writes the whole model as one fused, manifold object, named
-        after the folder: "{outputDir}/{folder name}.obj". `etch` cuts a
-        groove along the borders between colors."""
+        after the folder: "{outputDir}/{folder name}.obj"."""
         self._syncMeshSettings()
         name = os.path.basename(os.path.normpath(outputDir))
         path = os.path.join(outputDir, f"{name}.obj")
-        return exportFusedObj(self.canvas, self.viewSettings, path, includeBase=includeBase, etch=etch)
+        return exportFusedObj(self.canvas, self.viewSettings, path, includeBase=includeBase)
 
     def save(self, filePath):
         """Writes this project to a single *.pap file: a zip bundle of the

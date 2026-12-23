@@ -20,7 +20,8 @@ def cellSizeFields(onWidth, onHeight, theme: Theme):
 
 
 class MeshSettingsWindow(PopupWindow):
-    """The Mesh Settings popup (Mesh > Mesh Settings...): Solid, base
+    """The Mesh Settings popup (Mesh > Mesh Settings...): Solid, Single
+    Object and its Etch Color Borders, base
     margin (cells), the export-only cellWidth/cellHeight (mm), and the
     structural geometry (tubeMargin/wallThickness/bulgeSize - fractions of
     a cell, see Mesh/pixelComponents.py) - see CanvasController's table in
@@ -45,6 +46,7 @@ class MeshSettingsWindow(PopupWindow):
     GEOMETRY_STEP = 0.01
 
     DEBOUNCE_MS = 200
+    FIELD_WIDTH = 26 * STANDARD_SCALE  # every field, so they line up
 
     def __init__(self, theme: Theme = None, parent=None):
         theme = theme or Theme()
@@ -56,7 +58,13 @@ class MeshSettingsWindow(PopupWindow):
         self._solidToggle = TickToggle("Solid", onToggle=self._setSolid, theme=theme)
         self.body.addWidget(self._solidToggle, 0, Qt.AlignLeft)
 
-        self._marginField = NumberField(onChange=self._setMargin, theme=theme)
+        self._singleObjectToggle = TickToggle("Single Object", onToggle=self._setSingleObject, theme=theme)
+        self.body.addWidget(self._singleObjectToggle, 0, Qt.AlignLeft)
+        # Only a single object has borders to etch: separate parts have real gaps.
+        self._etchToggle = TickToggle("Etch Color Borders", onToggle=self._setEtchBorders, theme=theme)
+        self.body.addWidget(self._etchToggle, 0, Qt.AlignLeft)
+
+        self._marginField = NumberField(onChange=self._setMargin, width=self.FIELD_WIDTH, theme=theme)
         # A row with one field puts it at the right edge, so those fields line up.
         self.body.addWidget(labelled("Base Margin", self._marginField, theme=theme, alignRight=True))
 
@@ -64,7 +72,8 @@ class MeshSettingsWindow(PopupWindow):
         # their fields right-aligned with the rest.
         self.body.addWidget(SectionLabel("Dimensions (mm)", theme=theme))
         self._widthField, self._heightField = (
-            NumberField(onChange=onChange, step=CELL_STEP, minimum=CELL_STEP, decimals=1, theme=theme)
+            NumberField(onChange=onChange, step=CELL_STEP, minimum=CELL_STEP, decimals=1, width=self.FIELD_WIDTH,
+                        theme=theme)
             for onChange in (self._setCellWidth, self._setCellHeight)
         )
         self.body.addWidget(labelled("Width", self._widthField, theme=theme, alignRight=True))
@@ -74,7 +83,7 @@ class MeshSettingsWindow(PopupWindow):
         for label, key in (("Tube Margin", "tubeMargin"), ("Wall Thickness", "wallThickness"),
                            ("Bulge Size", "bulgeSize")):
             field = NumberField(onChange=lambda value, k=key: self._setGeometry(k, value),
-                                step=self.GEOMETRY_STEP, decimals=2, width=26 * STANDARD_SCALE, theme=theme)
+                                step=self.GEOMETRY_STEP, decimals=2, width=self.FIELD_WIDTH, theme=theme)
             self._geometryFields[key] = field
             self.body.addWidget(labelled(label, field, theme=theme, alignRight=True))
         self.body.addStretch(1)
@@ -94,6 +103,15 @@ class MeshSettingsWindow(PopupWindow):
         # mashed like a wheel.
         if self._boundProjectController is not None:
             self._boundProjectController.canvasController.setHollow(not solid)
+
+    def _setSingleObject(self, singleObject):
+        self._etchToggle.setEnabled(singleObject)
+        if self._boundProjectController is not None:
+            self._boundProjectController.canvasController.setSingleObject(singleObject)
+
+    def _setEtchBorders(self, etchBorders):
+        if self._boundProjectController is not None:
+            self._boundProjectController.canvasController.setEtchBorders(etchBorders)
 
     def _setMargin(self, value):
         self._edit("margin", "setMargin", int(value))
@@ -136,16 +154,23 @@ class MeshSettingsWindow(PopupWindow):
         controller = self._boundProjectController
         for field in self._fields():
             field.setEnabled(controller is not None)
-        self._solidToggle.setEnabled(controller is not None)
+        settings = controller.project.viewSettings if controller is not None else None
+        self._solidToggle.setEnabled(settings is not None)
+        self._singleObjectToggle.setEnabled(settings is not None)
+        self._etchToggle.setEnabled(settings is not None and settings.singleObject)
         if controller is None:
             for field in self._fields():
                 field.setText("-")
             return
 
-        settings = controller.project.viewSettings
-        self._solidToggle.blockSignals(True)
-        self._solidToggle.setChecked(not settings.hollow)
-        self._solidToggle.blockSignals(False)
+        for toggle, checked in (
+            (self._solidToggle, not settings.hollow),
+            (self._singleObjectToggle, settings.singleObject),
+            (self._etchToggle, settings.etchBorders),
+        ):
+            toggle.blockSignals(True)
+            toggle.setChecked(checked)
+            toggle.blockSignals(False)
         # A field being typed in keeps what the user has typed so far.
         for field, value in (
             (self._marginField, settings.baseMargin),
