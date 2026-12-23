@@ -147,6 +147,8 @@ when to redraw. It never calls into `utils/data/` directly.
     colors as materials. It raises rather than write a non-manifold file.
     With `etchBorders`, a shallow groove (`ETCH_WIDTH`/`ETCH_DEPTH`) is left out of
     the boxes along every border between two colors at the same height.
+    Where two colors' bulges meet in an inside corner it's cut diagonally
+    instead, by CSG on the finished solid (`_miters`).
   - Both take `includeBase` (default on). Without the base plate, parts of
     the picture that don't touch come out as separate bodies.
 - **`classifyColor`/`autoNamesForUnnamed`** (`colorNaming.py`) — the

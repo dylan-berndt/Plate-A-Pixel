@@ -65,7 +65,8 @@ def test_simplifying_keeps_every_colors_area(monkeypatch):
         return np.bincount(colors, np.linalg.norm(np.cross(b - a, c - a), axis=1) / 2)
 
     simple = fusedMesh(*args)
-    monkeypatch.setattr(fusedSolid, "_simplified", lambda *a: None)
+    finished = fusedSolid._finished
+    monkeypatch.setattr(fusedSolid, "_finished", lambda *a: finished(*a[:-1], False))
     exact = fusedMesh(*args)
     _assertOneManifoldBody(*exact[:2])
     assert len(simple[1]) < len(exact[1]) / 2
@@ -189,3 +190,63 @@ def test_a_groove_keeps_its_width_around_a_corner():
     # Around the one differing pixel: two arms, and the square where they meet.
     arms = 2 * (1 - width / 2) * width + width ** 2
     assert _etchedVolume([[0, 0], [0, 1]], [[1, 1], [1, 1]]) == pytest.approx(arms * depth)
+
+
+# -- grooves next to a drop (regression: they ended in jagged little steps) --------------
+
+@pytest.mark.parametrize("bulge", [0.02, 0.1, 0.25])
+def test_the_diagonal_grooves_are_never_left_out(monkeypatch, bulge):
+    # fusedMesh would fall back on doing without them if they went wrong.
+    attempts = []
+    finished = fusedSolid._finished
+    monkeypatch.setattr(fusedSolid, "_finished", lambda *a: attempts.append(len(a[4])) or finished(*a))
+    rng = np.random.default_rng(9)
+    for _ in range(15):
+        shape = tuple(rng.integers(3, 9, 2))
+        attempts.clear()
+        fusedMesh(rng.integers(0, 3, shape), rng.integers(0, 4, shape) + 1, False, 0.1, bulge, etch=True)
+        assert len(attempts) == 1
+
+
+def _etchedTops(colors, heights, bulge=0.1, size=2, pixels=80):
+    """Straight down on a quarter of a pixel around the middle corner of a
+    2x2 arrangement, each pixel `size` across: (is it a groove, color)."""
+    spread = lambda grid: np.kron(np.array(grid), np.ones((size, size), int))
+    vertices, faces, faceColors = fusedMesh(spread(colors), spread(heights), False, 0.1, bulge, etch=True)
+    ticks = size - 0.25 + 0.5 * (np.arange(pixels) + 0.5) / pixels
+    x, z = np.meshgrid(ticks, ticks)
+    height, color = np.full(x.shape, -1.0), np.full(x.shape, -1)
+    for (a, b, c), faceColor in zip(vertices[faces], faceColors):
+        if np.cross(b - a, c - a)[1] <= 1e-12:
+            continue
+        sides = [(q[0] - p[0]) * (z - p[2]) - (q[2] - p[2]) * (x - p[0]) for p, q in ((a, b), (b, c), (c, a))]
+        over = (np.all([s >= 0 for s in sides], 0) | np.all([s <= 0 for s in sides], 0)) & (a[1] > height)
+        height[over], color[over] = a[1], faceColor
+    return np.isclose(height % 1, 1 - fusedSolid.ETCH_DEPTH), color, x - size, z - size
+
+
+def test_a_groove_runs_straight_out_over_a_drop():
+    groove, color, x, z = _etchedTops([[0, 1], [2, 2]], [[3, 3], [2, 2]])
+    level = z < 0.1  # the two caps, their bulge included
+    assert (groove[level] == (np.abs(x) < fusedSolid.ETCH_WIDTH / 2)[level]).all()
+    assert (color[level] == (x > 0)[level]).all()
+
+
+@pytest.mark.parametrize("colors, heights, straight", [
+    ([[0, 1], [2, 1]], [[3, 3], [2, 3]], lambda x, z, g: (np.abs(x) < g) & (z < 0)),
+    ([[0, 0], [2, 1]], [[3, 3], [2, 3]], lambda x, z, g: (np.abs(z) < g) & (x > 0)),
+    ([[0, 2], [2, 1]], [[3, 2], [2, 3]], lambda x, z, g: np.zeros(x.shape, bool)),
+])
+def test_a_groove_cuts_diagonally_through_an_inside_corner(colors, heights, straight):
+    groove, color, x, z = _etchedTops(colors, heights)
+    g = fusedSolid.ETCH_WIDTH / 2
+    band = np.abs(x + z) < g * 2 ** 0.5
+    through = (x < 0) | (heights[0][1] < 3)
+    drop = ((x < -0.1) & (z > 0.1)) | ((heights[0][1] < 3) & (x > 0.1) & (z < -0.1))
+    # Away from the bend itself, where the two grooves meet.
+    clear = (np.abs(x) > g * 1.5) | (np.abs(z) > g * 1.5)
+    expected = ((band & through & (np.abs(x + z) < 1)) | straight(x, z, g)) & ~drop
+    assert (groove == expected)[clear].all()
+    # Either side of the diagonal is the color of the pixel it belongs to.
+    square = (x < -0.005) & (x > -0.1) & (z > 0.005) & (z < 0.1) & ~groove
+    assert (color[square] == np.where(x + z < 0, colors[0][0], colors[1][1])[square]).all()
