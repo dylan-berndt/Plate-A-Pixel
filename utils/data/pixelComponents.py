@@ -8,6 +8,7 @@ from .pixelPlan import Face
 # axis - Y-up). Every layer of height is exactly 1 world unit.
 TUBE_MARGIN = 0.12           # how far the tube is inset from the pixel's unit-square edge
 WALL_THICKNESS = 0.1         # shell thickness when a Tube is hollow
+MIN_WALL = 0.01              # a hollow Tube always keeps some wall
 BULGE_SIZE = 0.10            # how far a cap flares out past the grid edge on a clear side
 
 # A triangle soup, this codebase's usual convention: an (N, 3) float array
@@ -687,54 +688,80 @@ def _tubeSolid(planByPos, tubeMargin, yTop, usePinchFallback):
     return _buildBoundarySolid(planByPos, _tubeOffset, tubeMargin, 0.0, yTop, outward=False)
 
 
-def _cavityShape(plan, tubeMargin, wallThickness):
-    """A hollow tube's cavity from above, as (x0, x1, z0, z1, corners), or
-    None if there's no room for one: an unconditional further inset of the
-    tube rectangle by wallThickness. Cavities never merge across pixels - even at
-    a flush tube-tube junction they stay separated by 2x wall thickness -
-    so each is just its own small box, with a notch at any corner the tube
-    is inset at (`corners`) to keep the wall there as thick as the rest."""
-    flush = plan.flushTubeSides
-    x0, z0 = float(plan.x), float(plan.y)
-    x1, z1 = x0 + 1.0, z0 + 1.0
-    m = tubeMargin
-    tubeX0 = x0 if Face.WEST in flush else x0 + m
-    tubeX1 = x1 if Face.EAST in flush else x1 - m
-    tubeZ0 = z0 if Face.NORTH in flush else z0 + m
-    tubeZ1 = z1 if Face.SOUTH in flush else z1 - m
-    t = wallThickness
-    cavX0, cavX1 = tubeX0 + t, tubeX1 - t
-    cavZ0, cavZ1 = tubeZ0 + t, tubeZ1 - t
-    if cavX1 <= cavX0 or cavZ1 <= cavZ0:
-        return None
-    if plan.insetCorners and 2 * m >= min(cavX1 - cavX0, cavZ1 - cavZ0):
-        # No room for notches: a smaller box clear of every corner instead.
-        cavX0, cavX1, cavZ0, cavZ1 = cavX0 + m, cavX1 - m, cavZ0 + m, cavZ1 - m
-        if cavX1 <= cavX0 or cavZ1 <= cavZ0:
-            return None
-        return cavX0, cavX1, cavZ0, cavZ1, frozenset()
-    return cavX0, cavX1, cavZ0, cavZ1, plan.insetCorners if m > 0 else frozenset()
-
-
-def _cavitySolid(plan, tubeMargin, wallThickness):
-    """The cavity (see _cavityShape) as a solid to cut out of the tube,
-    punched a hair past the print bed (y just below 0) so it comes out
-    fully open there instead of leaving a paper-thin floor sliver."""
-    shape = _cavityShape(plan, tubeMargin, wallThickness)
-    if shape is None:
-        return None
-    m = tubeMargin
-    cavX0, cavX1, cavZ0, cavZ1, corners = shape
-    loop = []
-    for x, z, dx, dz, along in ((cavX0, cavZ0, -1, -1, 'z'), (cavX1, cavZ0, 1, -1, 'x'),
-                                (cavX1, cavZ1, 1, 1, 'z'), (cavX0, cavZ1, -1, 1, 'x')):
-        if (dz, dx) not in corners:
-            loop.append((x, z))
+def _cavityShapes(planByPos, tubeMargin, wallThickness):
+    """The hollow under each pixel of a group from above, for those with
+    room for one: (x0, x1, z0, z1, blocks). It's open to its neighbors in
+    the group, so together they're one space with a wall only around the
+    outside: the tube's own outline, set in by wallThickness. `blocks` are
+    the squares (as x0, x1, z0, z1) of wall left standing at a pixel's
+    corner where that outline turns around it."""
+    t = max(wallThickness, MIN_WALL)
+    if t >= 0.5:
+        return []
+    shapes = []
+    for (y, x), plan in planByPos.items():
+        def inset(face):
+            if face in plan.fused:
+                return 0.0
+            return t if face in plan.flushTubeSides else tubeMargin + t
+        # Rounded, so that neighbors agree exactly on the lines they share.
+        x0, x1 = round(x + inset(Face.WEST), 9), round(x + 1 - inset(Face.EAST), 9)
+        z0, z1 = round(y + inset(Face.NORTH), 9), round(y + 1 - inset(Face.SOUTH), 9)
+        if x1 <= x0 or z1 <= z0:
             continue
-        # Going round, a corner is reached along one axis and left along the other.
-        notch = [(x, z - dz * m), (x - dx * m, z - dz * m), (x - dx * m, z)]
-        loop += notch if along == 'z' else notch[::-1]
-    return _toTrimesh(_extrudeSolid(loop, -0.01, plan.height - 1.0))
+        blocks = []
+        for dy, dx in ((-1, -1), (-1, 1), (1, -1), (1, 1)):
+            sides = {Face.SOUTH if dy > 0 else Face.NORTH, Face.EAST if dx > 0 else Face.WEST}
+            if (dy, dx) in plan.insetCorners:
+                size = min(tubeMargin + t, 1.0)
+            elif sides <= plan.fused and (y + dy, x + dx) not in planByPos:
+                size = t
+            else:
+                continue
+            blocks.append((
+                *((round(x + 1 - size, 9), float(x + 1)) if dx > 0 else (float(x), round(x + size, 9))),
+                *((round(y + 1 - size, 9), float(y + 1)) if dy > 0 else (float(y), round(y + size, 9))),
+            ))
+        shapes.append((x0, x1, z0, z1, blocks))
+    return shapes
+
+
+def _cavityLines(shapes):
+    """Every x and every z that an edge of the cavity shapes is on."""
+    xs, zs = set(), set()
+    for x0, x1, z0, z1, blocks in shapes:
+        for bx0, bx1, bz0, bz1 in ((x0, x1, z0, z1), *blocks):
+            xs.update((bx0, bx1))
+            zs.update((bz0, bz1))
+    return xs, zs
+
+
+def _paintCavities(covered, xArr, zArr, shapes, value):
+    """Sets the cavities to `value` in a coverage grid that has their lines,
+    leaving their blocks the opposite."""
+    def paint(x0, x1, z0, z1, to):
+        i0, i1 = np.searchsorted(xArr, (x0, x1)).tolist()
+        j0, j1 = np.searchsorted(zArr, (z0, z1)).tolist()
+        covered[j0:j1, i0:i1] = to
+    for x0, x1, z0, z1, blocks in shapes:
+        paint(x0, x1, z0, z1, value)
+        for block in blocks:
+            paint(*block, not value)
+
+
+def _cavitySolid(planByPos, tubeMargin, wallThickness, height):
+    """A group's cavities (see _cavityShapes) as one solid to cut out of its
+    tube, punched a hair past the print bed (y just below 0) so it comes out
+    fully open there instead of leaving a paper-thin floor sliver."""
+    shapes = _cavityShapes(planByPos, tubeMargin, wallThickness)
+    if not shapes:
+        return None
+    xs, zs = (np.array(sorted(lines)) for lines in _cavityLines(shapes))
+    covered = np.zeros((len(zs) - 1, len(xs) - 1), dtype=bool)
+    _paintCavities(covered, xs, zs, shapes, True)
+    if not covered.any():
+        return None
+    return _buildFromFineCoverage(covered, xs, zs, -0.01, height - 1.0)
 
 
 def componentTriangles(plans, hollow, tubeMargin=TUBE_MARGIN, wallThickness=WALL_THICKNESS, bulgeSize=BULGE_SIZE):
@@ -746,7 +773,7 @@ def componentTriangles(plans, hollow, tubeMargin=TUBE_MARGIN, wallThickness=WALL
     Built directly from each pixel's fused/bulged/flush classification
     rather than boolean-unioning one box per pixel: the cap is one hull
     extrusion, the tube (if any pixel is taller than one layer) another,
-    cavities simple per-pixel boxes - CSG only ever combines those
+    its cavity a third - CSG only ever combines those
     already-simplified pieces (a hole cut from a hull, cavities cut from
     a tube, the final cap+tube union), never per-pixel.
 
@@ -768,9 +795,9 @@ def componentTriangles(plans, hollow, tubeMargin=TUBE_MARGIN, wallThickness=WALL
 
     tubeMesh = _tubeSolid(planByPos, tubeMargin, height - 1.0, pinched)
     if hollow and tubeMesh is not None:
-        cavityMeshes = [m for m in (_cavitySolid(plan, tubeMargin, wallThickness) for plan in plans) if m is not None]
-        if cavityMeshes:
-            tubeMesh = trimesh.boolean.difference([tubeMesh, *cavityMeshes])
+        cavityMesh = _cavitySolid(planByPos, tubeMargin, wallThickness, height)
+        if cavityMesh is not None:
+            tubeMesh = trimesh.boolean.difference([tubeMesh, cavityMesh])
 
     if tubeMesh is None:
         return _fromTrimesh(capMesh) if capMesh is not None else _EMPTY_TRIANGLES
@@ -881,10 +908,7 @@ def _fastCapCoverage(planByPos, bulgeSize):
 
 def _fastTubeCoverage(planByPos, tubeMargin, wallThickness=None):
     """With a `wallThickness`, the tubes' cavities are left uncovered."""
-    cavities = {}
-    if wallThickness is not None:
-        shapes = ((pos, _cavityShape(plan, tubeMargin, wallThickness)) for pos, plan in planByPos.items())
-        cavities = {pos: shape for pos, shape in shapes if shape is not None}
+    cavities = _cavityShapes(planByPos, tubeMargin, wallThickness) if wallThickness is not None else []
     if not cavities and all(len(p.flushTubeSides) == 4 and not p.insetCorners for p in planByPos.values()):
         return _nativeCoverage(planByPos)
 
@@ -901,9 +925,9 @@ def _fastTubeCoverage(planByPos, tubeMargin, wallThickness=None):
         for dy, dx in plan.insetCorners:
             xsSet.add(x + 1 - tubeMargin if dx > 0 else x + tubeMargin)
             zsSet.add(y + 1 - tubeMargin if dy > 0 else y + tubeMargin)
-    for x0, x1, z0, z1, corners in cavities.values():
-        xsSet.update((x0, x1, x0 + tubeMargin, x1 - tubeMargin) if corners else (x0, x1))
-        zsSet.update((z0, z1, z0 + tubeMargin, z1 - tubeMargin) if corners else (z0, z1))
+    cavityXs, cavityZs = _cavityLines(cavities)
+    xsSet |= cavityXs
+    zsSet |= cavityZs
 
     xArr, zArr = np.array(sorted(xsSet)), np.array(sorted(zsSet))
     covered = np.zeros((len(zArr) - 1, len(xArr) - 1), dtype=bool)
@@ -938,19 +962,9 @@ def _fastTubeCoverage(planByPos, tubeMargin, wallThickness=None):
         if west and south: covered[czIn1i:cz1i, cx0i:cxIn0i] = True
         if east and south: covered[czIn1i:cz1i, cxIn1i:cx1i] = True
 
-    for x0, x1, z0, z1, corners in cavities.values():
-        i0, i1 = np.searchsorted(xArr, (x0, x1)).tolist()
-        j0, j1 = np.searchsorted(zArr, (z0, z1)).tolist()
-        covered[j0:j1, i0:i1] = False
-        for dy, dx in corners:
-            covered[
-                slice(int(np.searchsorted(zArr, z1 - tubeMargin)), j1) if dy > 0 else
-                slice(j0, int(np.searchsorted(zArr, z0 + tubeMargin))),
-                slice(int(np.searchsorted(xArr, x1 - tubeMargin)), i1) if dx > 0 else
-                slice(i0, int(np.searchsorted(xArr, x0 + tubeMargin))),
-            ] = True
+    _paintCavities(covered, xArr, zArr, cavities, False)
 
-    # Last, so a cavity's notch never fills in the corner it's there for.
+    # Last, so a cavity's block never fills in the corner it's there for.
     for (y, x), plan in planByPos.items():
         if not plan.insetCorners:
             continue

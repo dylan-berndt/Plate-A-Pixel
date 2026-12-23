@@ -250,3 +250,16 @@ def test_a_groove_cuts_diagonally_through_an_inside_corner(colors, heights, stra
     # Either side of the diagonal is the color of the pixel it belongs to.
     square = (x < -0.005) & (x > -0.1) & (z > 0.005) & (z < 0.1) & ~groove
     assert (color[square] == np.where(x + z < 0, colors[0][0], colors[1][1])[square]).all()
+
+
+def test_a_hollow_single_object_only_has_walls_around_each_color():
+    wall = 0.1
+    # One color throughout: a wall round the outside, whatever the heights.
+    vertices, faces, _ = fusedMesh(np.zeros((3, 4), int), np.full((3, 4), 3), True, wall, 0.0)
+    assert _assertOneManifoldBody(vertices, faces).volume == pytest.approx(12 + 2 * (12 - 2.8 * 3.8))
+    vertices, faces, _ = fusedMesh(np.zeros((1, 2), int), np.array([[2, 3]]), True, wall, 0.0)
+    #  caps, the shared space on the lowest layer, and the taller one's own above it
+    assert _assertOneManifoldBody(vertices, faces).volume == pytest.approx(2 + (2 - 0.8 * 1.8) + (1 - 0.8 * 0.8))
+    # Two colors: a wall each where they meet.
+    vertices, faces, _ = fusedMesh(np.array([[0, 0, 1, 1]]), np.full((1, 4), 2), True, wall, 0.0)
+    assert _assertOneManifoldBody(vertices, faces).volume == pytest.approx(4 + (4 - 2 * 0.8 * 1.8))

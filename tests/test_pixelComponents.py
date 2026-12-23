@@ -562,3 +562,40 @@ def test_fast_preview_hollows_tubes_exactly_like_the_export(margin, wall):
             assert sum(map(_volume, fastParts)) == pytest.approx(sum(map(_volume, exactParts)), abs=1e-3)
             for a, b in zip(exactParts, fastParts):
                 assert (_covered(a, zs, xs) == _covered(b, zs, xs)).all()  # open from below in the same places
+
+
+# -- hollow: one open space per part ---------------------------------------------------
+
+@pytest.mark.parametrize("fast", [True, False])
+@pytest.mark.parametrize("margin, wall", [(0.12, 0.1), (0.05, 0.3), (0.0, 0.1)])
+def test_a_hollow_part_only_has_walls_around_its_outside(fast, margin, wall):
+    from utils.data.mesh import computeMeshData
+    rng = np.random.default_rng(10)
+    reach = np.array([-wall, 0.0, wall])
+    for _ in range(8):
+        shape = tuple(rng.integers(2, 7, 2))
+        colors = rng.integers(0, 2, shape).astype(np.int32)
+        heights = np.full(shape, 3, np.int32)
+        heights[rng.random(shape) < 0.2] = 2
+        solid, hollow = (computeMeshData(colors, heights, 2, isHollow, fast, 0, margin, wall, 0.1)[0]
+                         for isHollow in (False, True))
+        zs, xs = np.arange(0.017, shape[0], 0.05), np.arange(0.017, shape[1], 0.05)
+        for solidParts, hollowParts in zip(solid, hollow):
+            for tube, part in zip(solidParts, hollowParts):
+                # Hollow wherever nothing within a wall's thickness is outside the tube.
+                inside = np.ones((len(zs), len(xs)), dtype=bool)
+                for dz in reach:
+                    for dx in reach:
+                        inside &= _covered(tube, zs + dz, xs + dx)
+                assert (_covered(part, zs, xs) == (_covered(tube, zs, xs) & ~inside)).all()
+
+
+def test_a_large_hollow_area_is_open_all_the_way_across():
+    from utils.data.mesh import computeMeshData
+    from utils.data.pixelComponents import _toTrimesh
+    meshes, _ = computeMeshData(np.zeros((6, 9), np.int32), np.full((6, 9), 4, np.int32), 1, True, False,
+                                0, 0.12, 0.1, 0.1)
+    part = _toTrimesh(meshes[0][0])
+    assert part.is_volume
+    # The cap with its flare, and one ring of wall 3 layers tall.
+    assert part.volume == pytest.approx(6.2 * 9.2 + 3 * (5.76 * 8.76 - 5.56 * 8.56), abs=1e-4)

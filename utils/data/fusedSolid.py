@@ -23,7 +23,7 @@ import manifold3d
 import numpy as np
 from scipy import ndimage
 
-from .pixelComponents import _earClip
+from .pixelComponents import MIN_WALL, _earClip
 
 # The strip a pinch point is filled with when there is no bulge to share its
 # width with, as a fraction of a cell.
@@ -37,7 +37,6 @@ ETCH_DEPTH = 0.1
 # Stands for the color of a "shared square": where the bulges of two colors
 # run into each other in an inside corner, half of it is each one's.
 SHARED = 1 << 20
-MIN_WALL = 0.01  # a hollow pixel always keeps some wall
 
 
 # -- which vertices are manifold -------------------------------------------------
@@ -80,6 +79,25 @@ _FILLS = {code: _fills(code) for code in range(256) if not _MANIFOLD[code]}
 
 
 # -- the solid as a grid of boxes ----------------------------------------------------
+
+def _cavity(colors, heights, level, wall, middle):
+    """Which boxes of a level are hollow: under the caps, as one space for
+    each stretch of a color, with a wall only around the outside of it."""
+    n = len(middle)
+    hollow = heights > level
+    joined = lambda dz, dx: (_neighbor(heights, dz, dx) > level) & (_neighbor(colors, dz, dx) == colors)
+    inWall = {-1: middle < wall, 1: middle > 1 - wall}
+    everywhere = np.ones(n, dtype=bool)
+    cavity = np.repeat(np.repeat(hollow, n, axis=0), n, axis=1)
+    for dz, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+        boxes = np.outer(inWall[dz] if dz else everywhere, inWall[dx] if dx else everywhere)
+        cavity &= ~np.kron(~joined(dz, dx), boxes)
+    for dz in (-1, 1):
+        for dx in (-1, 1):
+            # The corner of a wall that turns around this pixel's own.
+            cavity &= ~np.kron(~joined(dz, dx), np.outer(inWall[dz], inWall[dx]))
+    return cavity
+
 
 def _neighbor(heights, dz, dx):
     padded = np.pad(heights, 1)
@@ -211,8 +229,6 @@ def _boxGrid(colors, heights, hollow, wallThickness, bulgeSize, etch=False):
     rows, cols = heights.shape
     fine = lambda grid: np.repeat(np.repeat(grid, n, axis=0), n, axis=1)
     fineHeights, fineColors = fine(heights), fine(colors)
-    inCavity = (middle > wall) & (middle < 1 - wall)
-    cavity = np.tile(np.outer(inCavity, inCavity), (rows, cols))
 
     # Where in its own cell each box is: -1, 0, 1 for the low strip, the
     # middle, the high strip.
@@ -223,7 +239,7 @@ def _boxGrid(colors, heights, hollow, wallThickness, bulgeSize, etch=False):
     for level in range(1, top + 1):
         layer = np.where(fineHeights >= level, fineColors, -1)
         if hollow:
-            layer[cavity & (fineHeights > level)] = -1
+            layer[_cavity(colors, heights, level, wall, middle)] = -1
         if bulge > 0:
             # A cap at this level reaches one strip into each lower neighbor.
             # Straight neighbors first: a corner of the strip is part of the

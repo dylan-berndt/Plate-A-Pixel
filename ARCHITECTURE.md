@@ -79,8 +79,11 @@ when to redraw. It never calls into `utils/data/` directly.
   fused/bulged/flush classification - fused sides are traced as interior
   (no wall), bulged sides bulge, plainWalls stay flush - then dog-ear
   triangulates and extrudes. Boolean CSG is used only to combine a
-  handful of already-simplified pieces (a hole cut from a hull, cavities
-  cut from the tube, or the final cap+tube union), not per pixel; this
+  handful of already-simplified pieces (a hole cut from a hull, the
+  cavity cut from the tube, or the final cap+tube union), not per pixel.
+  A hollow part is one open space with walls only around its outside, so
+  printing supports fit under it (a single object joins that space across
+  heights of the same color too). This
   replaced an earlier version that built one box per pixel and
   boolean-unioned the whole group, which didn't scale past a few thousand
   pixels in one component (e.g. the auto-generated base plate on a large
