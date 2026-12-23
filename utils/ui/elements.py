@@ -1,6 +1,6 @@
 from PySide6.QtWidgets import (
     QLabel, QLineEdit, QSlider, QPushButton, QComboBox, QDialog, QWidget,
-    QHBoxLayout, QVBoxLayout, QButtonGroup, QKeySequenceEdit, QScrollArea, QApplication,
+    QHBoxLayout, QVBoxLayout, QButtonGroup, QKeySequenceEdit, QScrollArea, QApplication, QStyle, QProxyStyle,
 )
 from PySide6.QtCore import Qt, QEvent, QObject, QTimer, QRect, QSize
 from PySide6.QtGui import QPainter, QColor, QDoubleValidator, QKeySequence
@@ -569,12 +569,23 @@ class SegmentedControl(QWidget):
             button.setChecked(True)
 
 
+class _TextCursorStyle(QProxyStyle):
+    """The system's style, with a text cursor one art pixel wide."""
+
+    def pixelMetric(self, metric, option=None, widget=None):
+        if metric == QStyle.PM_TextCursorWidth:
+            return STANDARD_SCALE
+        return super().pixelMetric(metric, option, widget)
+
+
 class BubbleLineEdit(QLineEdit):
     """A text field drawn with the bubble art."""
 
     def __init__(self, text: str = "", theme: Theme = None, **kwargs):
         super().__init__(text, **kwargs)
         theme = theme or Theme()
+        self._cursorStyle = _TextCursorStyle()  # kept: setStyle doesn't hold on to it
+        self.setStyle(self._cursorStyle)
         self.setFrame(False)
         t = BUBBLE_BORDER
         # 2px at the sides, and 1px more below than above, puts the text on
