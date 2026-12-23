@@ -629,20 +629,14 @@ class NumberField(BubbleLineEdit):
         self._decimals = decimals
         self._value = minimum
         self.setFixedSize(width, BubbleButton.HEIGHT)
-        self.textChanged.connect(self._centreText)
+        # Right-aligned: always whole art pixels from the edge (centring can be
+        # half of one off), and the end being typed at stays put.
+        self.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.setTextMargins(BUBBLE_BORDER, BUBBLE_BORDER, BUBBLE_BORDER, BUBBLE_BORDER)
         validator = QDoubleValidator(minimum, maximum, decimals, self)
         validator.setNotation(QDoubleValidator.StandardNotation)
         self.setValidator(validator)
         self.editingFinished.connect(self._commitText)
-
-    def _centreText(self, text):
-        """Centres the number with the left margin, a whole number of art
-        pixels, where Qt's own centring can be half of one off. The right
-        margin is as small as it goes, so the number fits if it can."""
-        space = (self.width() - self.fontMetrics().horizontalAdvance(text)) // 2
-        start = max(space // STANDARD_SCALE * STANDARD_SCALE, 2 * BUBBLE_BORDER)
-        # The text starts this far past the margin: the padding, and Qt's own 2px.
-        self.setTextMargins(start - 4, BUBBLE_BORDER, STANDARD_SCALE, BUBBLE_BORDER)
 
     def value(self):
         return self._value
