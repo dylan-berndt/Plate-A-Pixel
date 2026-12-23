@@ -241,7 +241,10 @@ def _surface(owner):
             # (y, z, x) is an even permutation of (x, y, z): same handedness.
             quads.append(quad if facingUp else quad[:, ::-1])
     quads, colors = np.concatenate(quads), np.concatenate(colors)
-    corners, index = np.unique(quads.reshape(-1, 3), axis=0, return_inverse=True)
+    # One number per corner: far quicker to sort than rows of three.
+    shape = tuple(size + 1 for size in owner.shape)
+    ids, index = np.unique(np.ravel_multi_index(tuple(quads.reshape(-1, 3).T), shape), return_inverse=True)
+    corners = np.stack(np.unravel_index(ids, shape), axis=1)
     index = index.reshape(-1, 4)
     faces = np.concatenate([index[:, [0, 1, 2]], index[:, [0, 2, 3]]])
     return corners[:, [2, 0, 1]], faces, np.concatenate([colors, colors])

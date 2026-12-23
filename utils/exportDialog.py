@@ -1,7 +1,9 @@
 import os
+import sys
+import traceback
 
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QFileDialog
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 
 from .ui.base import Theme
 from .ui.sprites import STANDARD_SCALE
@@ -56,6 +58,7 @@ class ExportDialog(PopupWindow):
     SHOW_PIECES = False
     PREVIEW_SIZE = 280
     DEBOUNCE_MS = 200
+    PREVIEW_POLL_MS = 50
 
     def __init__(self, projectController, theme: Theme = None, parent=None):
         self._theme = theme or Theme()
@@ -72,9 +75,23 @@ class ExportDialog(PopupWindow):
         self.body.addLayout(columns)
 
         self._preview = MeshElement(theme=theme)
+        # Smoothed edges: etched grooves are thin enough to break up without.
+        previewFormat = self._preview.format()
+        previewFormat.setSamples(4)
+        self._preview.setFormat(previewFormat)
         self._preview.setFixedSize(self.PREVIEW_SIZE, self.PREVIEW_SIZE)
         self._preview.bindProject(projectController)
         columns.addWidget(self._preview, 0, Qt.AlignTop)
+        self._previewStatus = Text("Updating preview...", parent=self._preview)
+        self._previewStatus.move(4 * STANDARD_SCALE, 4 * STANDARD_SCALE)
+        self._previewStatus.hide()
+        # Single object previews by (include base, etch): the window is
+        # modal, so the model can't change under them.
+        self._fusedPreviews = {}
+        self._fusedFuture = self._fusedKey = None
+        self._previewTimer = QTimer(self)
+        self._previewTimer.setInterval(self.PREVIEW_POLL_MS)
+        self._previewTimer.timeout.connect(self._pollPreview)
 
         form = QVBoxLayout()
         form.setSpacing(4 * STANDARD_SCALE)
@@ -106,6 +123,8 @@ class ExportDialog(PopupWindow):
         form.addWidget(self._etchToggle, 0, Qt.AlignLeft)
         self._includeBaseToggle = TickToggle("Include Base", checked=True, onToggle=self._preview.setShowBase, theme=theme)
         form.addWidget(self._includeBaseToggle, 0, Qt.AlignLeft)
+        for toggle in (self._singleObjectToggle, self._etchToggle, self._includeBaseToggle):
+            toggle.toggled.connect(self._refreshPreview)
 
         self._validationLabel = self._wrappedText("#a33")
         form.addWidget(self._validationLabel)
@@ -140,7 +159,45 @@ class ExportDialog(PopupWindow):
     def done(self, result):
         # An edit still waiting out its debounce was meant to land.
         self._debouncer.flush()
+        self._dropPendingPreview()
         super().done(result)
+
+    # -- preview ----------------------------------------------------------
+
+    def _refreshPreview(self, *_):
+        """Previews a single object as the very mesh the export would write,
+        grooves and all. It takes a moment, so what was showing stays until
+        it's ready."""
+        self._dropPendingPreview()
+        if not self._singleObjectToggle.isChecked():
+            self._preview.setMeshes(None)
+            return
+        key = (self._includeBaseToggle.isChecked(), self._etchToggle.isChecked())
+        if key in self._fusedPreviews:
+            self._preview.setMeshes(*self._fusedPreviews[key])
+            return
+        self._fusedKey, self._fusedFuture = key, self._pc.submitFusedPreview(*key)
+        self._previewStatus.show()
+        self._previewTimer.start()
+
+    def _dropPendingPreview(self):
+        self._previewTimer.stop()
+        self._previewStatus.hide()
+        if self._fusedFuture is not None:
+            self._fusedFuture.cancel()  # one already running finishes, unused
+            self._fusedFuture = None
+
+    def _pollPreview(self):
+        if not self._fusedFuture.done():
+            return
+        future, key = self._fusedFuture, self._fusedKey
+        self._dropPendingPreview()
+        try:
+            self._fusedPreviews[key] = future.result()
+        except Exception:
+            traceback.print_exc(file=sys.stderr)  # the export itself will say what's wrong
+            return
+        self._preview.setMeshes(*self._fusedPreviews[key])
 
     # -- destination ------------------------------------------------------
 

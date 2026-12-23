@@ -162,6 +162,8 @@ class MeshElement(QOpenGLWidget):
         self._program = None
         self._meshDirty = False
         self._showBase = True
+        self._meshes = None  # drawn instead of the project's own, if set
+        self._grooves = []
 
         self.yaw = np.radians(45)
         self.pitch = np.radians(30)
@@ -191,6 +193,17 @@ class MeshElement(QOpenGLWidget):
         """Whether the base plate is drawn - the export window hides it when
         it's left out of the export."""
         self._showBase = bool(show)
+        self._onMeshChanged()
+
+    # How bright a groove's floor is drawn. It faces the same way as the
+    # surface it's cut into, so with no shadows it would look the same.
+    GROOVE_SHADE = 0.4
+
+    def setMeshes(self, meshes, grooves=()):
+        """Draws `meshes` (shaped like Mesh.meshes) instead of the project's
+        own mesh - the export window's single object - with `grooves`, the
+        same shape, in a darker shade. None goes back."""
+        self._meshes, self._grooves = meshes, grooves
         self._onMeshChanged()
 
     # -- GL lifecycle -----------------------------------------------------
@@ -260,11 +273,13 @@ class MeshElement(QOpenGLWidget):
 
         if self._projectController is None:
             return
-        mesh = self._projectController.project.mesh
+        meshes = self._projectController.project.mesh.meshes if self._meshes is None else self._meshes
         palette = self._projectController.project.canvas.palette
 
         allPositions = []
-        for colorIndex, components in enumerate(mesh.meshes):
+        shaded = [(*entry, 1.0) for entry in enumerate(meshes)]
+        shaded += [(*entry, self.GROOVE_SHADE) for entry in enumerate(self._grooves)]
+        for colorIndex, components, shade in shaded:
             if not components or (colorIndex >= len(palette) and not self._showBase):
                 continue
             triangles = np.concatenate(components)
@@ -274,7 +289,7 @@ class MeshElement(QOpenGLWidget):
             allPositions.append(positions)
             color = palette[colorIndex].color if colorIndex < len(palette) else BASE_COLOR
             self._colorBuffers.append(
-                _ColorBuffer(color, positions, normals, self._positionLoc, self._normalLoc)
+                _ColorBuffer([channel * shade for channel in color], positions, normals, self._positionLoc, self._normalLoc)
             )
 
         if getattr(self, "_resetCamera", False) and allPositions:

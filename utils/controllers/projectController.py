@@ -10,6 +10,7 @@ from PySide6.QtCore import QObject, QThread, QTimer, Signal
 
 from ..data.project import Project
 from ..data.mesh import Mesh, computeMeshData
+from ..data.objExport import fusedPreviewMeshes
 from .canvasController import CanvasController
 
 # A live recompute previously ran computeMeshData() on the QThread itself -
@@ -266,6 +267,18 @@ class ProjectController(QObject):
             return
         self._undoStack.append(self._snapshot())
         self._restore(self._redoStack.pop())
+
+    # -- export preview ---------------------------------------------------
+
+    def submitFusedPreview(self, includeBase, etch):
+        """Starts working out what the single object export would look like,
+        in the shared worker process. Returns a Future of (meshes, grooves)
+        (see fusedPreviewMeshes)."""
+        canvas = self.project.canvas
+        return _getMeshProcessPool().submit(
+            fusedPreviewMeshes, canvas.map.copy(), canvas.layers.copy(), len(canvas.palette),
+            replace(self.project.viewSettings), includeBase, etch,
+        )
 
     # -- persistence ------------------------------------------------------
 

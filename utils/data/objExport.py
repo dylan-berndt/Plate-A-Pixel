@@ -2,7 +2,7 @@ import os
 
 import numpy as np
 
-from .fusedSolid import fusedMesh
+from .fusedSolid import ETCH_DEPTH, fusedMesh
 from .mesh import baseFilledGrid
 
 # OBJ has no field for units at all - no header, no declaration, nothing a
@@ -147,6 +147,36 @@ def exportMeshObjs(mesh, outputDir, cellWidth=MM_PER_UNIT, cellHeight=MM_PER_UNI
     return paths
 
 
+def fusedModel(map_, layers, paletteLen, viewSettings, includeBase=True, etch=False):
+    """(vertices, faces, faceColors) of a canvas's whole model as one solid
+    (see fusedSolid.py), the base plate being color `paletteLen`."""
+    colors, heights = baseFilledGrid(map_, layers, paletteLen, viewSettings.baseMargin)
+    if not includeBase:
+        heights = np.where(colors == paletteLen, 0, heights)
+        if not heights.any():
+            raise ValueError(NOTHING_WITHOUT_BASE)
+    return fusedMesh(colors, heights, viewSettings.hollow, viewSettings.wallThickness, viewSettings.bulgeSize, etch)
+
+
+def fusedPreviewMeshes(map_, layers, paletteLen, viewSettings, includeBase=True, etch=False):
+    """fusedModel for MeshElement to draw (see its setMeshes): the export
+    window's preview of exactly what exportFusedObj writes. Returns
+    (meshes, grooves), both in the shape of Mesh.meshes: the floors of the
+    etched grooves apart from everything else. A plain function of plain
+    data, so a worker process can run it."""
+    try:
+        vertices, faces, faceColors = fusedModel(map_, layers, paletteLen, viewSettings, includeBase, etch)
+    except ValueError:  # nothing to export: nothing to draw
+        return [], []
+    # The only level faces that aren't on a whole layer.
+    y = vertices[:, 1][faces]
+    isFloor = (np.ptp(y, axis=1) == 0) & np.isclose(y[:, 0] % 1, 1 - ETCH_DEPTH)
+    return tuple(
+        [[vertices[faces[kind & (faceColors == color)]].reshape(-1, 3)] for color in range(paletteLen + 1)]
+        for kind in (~isFloor, isFloor)
+    )
+
+
 def exportFusedObj(canvas, viewSettings, path, includeBase=True, etch=False):
     """Write the whole model to `path` as one object: a single manifold
     solid with every vertex shared (see fusedSolid.py), rather than
@@ -164,13 +194,8 @@ def exportFusedObj(canvas, viewSettings, path, includeBase=True, etch=False):
     come out as separate bodies within the one object - each still
     manifold."""
     palette = canvas.palette
-    colors, heights = baseFilledGrid(canvas.map, canvas.layers, len(palette), viewSettings.baseMargin)
-    if not includeBase:
-        heights = np.where(colors == len(palette), 0, heights)
-        if not heights.any():
-            raise ValueError(NOTHING_WITHOUT_BASE)
-    vertices, faces, faceColors = fusedMesh(
-        colors, heights, viewSettings.hollow, viewSettings.wallThickness, viewSettings.bulgeSize, etch,
+    vertices, faces, faceColors = fusedModel(
+        canvas.map, canvas.layers, len(palette), viewSettings, includeBase, etch,
     )
     cellWidth, cellHeight = viewSettings.cellWidth, viewSettings.cellHeight
 

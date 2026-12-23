@@ -675,4 +675,6 @@ concern, not domain state).
   `mesh.warnings`) surfaced before the user can hit Export. "Single
   Object" exports one fused solid (`Project.exportSingleObj`) rather than a
   file per color; the name checks don't apply to it. "Include Base"
-  leaves the base plate out of either, and out of the preview.
+  leaves the base plate out of either, and out of the preview. With "Single
+  Object" on, the preview draws the fused mesh itself (grooves included),
+  computed in the mesh worker process (`ProjectController.submitFusedPreview`).

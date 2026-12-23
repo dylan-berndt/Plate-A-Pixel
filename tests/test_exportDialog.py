@@ -88,3 +88,49 @@ def test_include_base_is_on_by_default_and_drops_base_obj_when_off(tmp_path, mon
         written = [p.name for p in (tmp_path / f"out {include}").iterdir()]
         assert ("base.obj" in written) == include
         assert "materials.mtl" in written and len(written) >= 2
+
+
+def _waitForPreview(dialog):
+    from PySide6.QtTest import QTest
+    for _ in range(600):
+        if dialog._fusedFuture is None:
+            return
+        QTest.qWait(50)
+    raise AssertionError("the preview never finished")
+
+
+def test_the_preview_shows_the_single_object_that_would_be_exported(tmp_path):
+    from PIL import Image
+    from utils.controllers.appController import AppController
+    from utils.exportDialog import ExportDialog
+    from .fixtures import make_pixel_art
+    path = tmp_path / "sprite.png"
+    Image.fromarray(make_pixel_art()).save(path)
+    controller = AppController().newProjectFromImage(str(path))
+    controller.project.canvas.layers[:] = 2
+    controller.project.viewSettings.baseMargin = 1
+    dialog = ExportDialog(controller)
+    count = lambda meshes: [sum(len(part) // 3 for part in parts) for parts in meshes]
+    triangles = lambda: count(dialog._preview._meshes)
+
+    dialog._singleObjectToggle.setChecked(True)
+    assert not dialog._previewStatus.isHidden()
+    _waitForPreview(dialog)
+    assert dialog._previewStatus.isHidden()
+    plain = triangles()
+    assert sum(count(dialog._preview._grooves)) == 0
+    dialog._etchToggle.setChecked(True)
+    _waitForPreview(dialog)
+    grooves = count(dialog._preview._grooves)
+    assert sum(grooves) > 0
+    obj = open(controller.project.exportSingleObj(str(tmp_path / "out"), etch=True)[0]).read()
+    assert obj.count("\nf ") == sum(triangles()) + sum(grooves)
+
+    dialog._includeBaseToggle.setChecked(False)
+    dialog._etchToggle.setChecked(False)  # before the last one is ready: only this one counts
+    _waitForPreview(dialog)
+    assert dialog._fusedKey == (False, False)
+    assert triangles()[-1] == 0 and plain[-1] > 0  # no base
+
+    dialog._singleObjectToggle.setChecked(False)
+    assert dialog._preview._meshes is None  # back to the separate parts
